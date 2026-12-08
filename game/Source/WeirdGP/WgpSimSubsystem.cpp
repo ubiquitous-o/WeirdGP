@@ -32,6 +32,9 @@ FWgpEntry FWgpEntry::FromJson(const TSharedPtr<FJsonObject>& J)
 	E.BodyLength = J->GetNumberField(TEXT("body_length"));
 	J->TryGetNumberField(TEXT("joints"), E.Joints);
 	J->TryGetNumberField(TEXT("iters"), E.Iters);
+	J->TryGetNumberField(TEXT("mtime"), E.Mtime);
+	J->TryGetBoolField(TEXT("free_pose"), E.bFreePose);
+	J->TryGetBoolField(TEXT("assist_ff"), E.bAssistFF);
 	return E;
 }
 

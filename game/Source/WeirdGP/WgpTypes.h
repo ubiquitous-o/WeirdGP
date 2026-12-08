@@ -36,8 +36,24 @@ struct FWgpEntry
 	double BodyLength = 0.0;
 	int32 Joints = 0;
 	int32 Iters = 0;
+	double Mtime = 0.0;  // policy.npz write time, unix seconds
+	bool bFreePose = false;
+	bool bAssistFF = false;
 
 	bool IsArcade() const { return Mode == TEXT("arcade"); }
+	/** Which kind of run this is, from the lab's naming (runs/<machine> = main, exp_ / free_ = trials). */
+	FString Kind() const
+	{
+		if (Run.StartsWith(TEXT("free_")) || bFreePose)
+		{
+			return TEXT("試し・姿勢自由");
+		}
+		if (Run.StartsWith(TEXT("exp_")))
+		{
+			return TEXT("実験");
+		}
+		return Run == Machine ? TEXT("本番") : TEXT("その他");
+	}
 	static FWgpEntry FromJson(const TSharedPtr<FJsonObject>& J);
 };
 
@@ -65,7 +81,7 @@ inline TArray<FWgpEntry> WgpPickNpcs(const TArray<FWgpEntry>& Pool, const TArray
 	TArray<FWgpEntry> Sorted = Pool;
 	const double Ref = Players.Num() > 0 ? FMath::Max(Players[0].BodyLength, 1e-3) : 1.0;
 	auto Key = [&Players, Ref](const FWgpEntry& E) {
-		const bool bTaken = Players.ContainsByPredicate([&E](const FWgpEntry& P) { return P.Run == E.Run; });
+		const bool bTaken = Players.ContainsByPredicate([&E](const FWgpEntry& P) { return P.Machine == E.Machine; });
 		return (bTaken ? 100.0 : 0.0) + FMath::Abs(FMath::Loge(FMath::Max(E.BodyLength, 1e-3) / Ref));
 	};
 	Sorted.Sort([&Key](const FWgpEntry& A, const FWgpEntry& B) { return Key(A) < Key(B); });

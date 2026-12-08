@@ -91,6 +91,46 @@ void AWgpGameMode::AutoStep()
 			UE_LOG(LogWgp, Display, TEXT("autotest: pad focus after up: %s"), *Describe());
 			AutoShot(TEXT("menu"));
 			Next();
+			if (AutoRun == TEXT("menu"))
+			{
+				// Menu-only check: open the machine list with the pad (A) and walk to its end.
+				AutoStage = 100;
+				Press(EKeys::Gamepad_FaceButton_Bottom);
+			}
+		}
+		break;
+	case 100:
+		if (InStage > 1.5)
+		{
+			AutoShot(TEXT("machines"));
+			Next();
+		}
+		break;
+	case 101:
+		if (InStage > 1.0)
+		{
+			FSlateApplication& App = FSlateApplication::Get();
+			for (int32 I = 0; I < 40; ++I)
+			{
+				App.ProcessKeyDownEvent(FKeyEvent(EKeys::Gamepad_DPad_Down, FModifierKeysState(), 0, false, 0, 0));
+				App.ProcessKeyUpEvent(FKeyEvent(EKeys::Gamepad_DPad_Down, FModifierKeysState(), 0, false, 0, 0));
+			}
+			const TSharedPtr<SWidget> W = App.GetUserFocusedWidget(0);
+			UE_LOG(LogWgp, Display, TEXT("autotest: after 40x down focus=%s"), W.IsValid() ? *W->ToString() : TEXT("none"));
+			Next();
+		}
+		break;
+	case 102:
+		if (InStage > 1.5)
+		{
+			AutoShot(TEXT("machines_end"));
+			Next();
+		}
+		break;
+	case 103:
+		if (InStage > 1.5)
+		{
+			Quit(TEXT("menu done"));
 		}
 		break;
 	case 1:

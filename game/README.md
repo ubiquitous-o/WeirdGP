@@ -42,7 +42,7 @@
 | `-WgpPort=<n>` | サイドカーのポート（既定 8790） |
 | `-WgpNoLaunch` | サイドカーを自動で起動しない。手で `uv run --project ../lab python Sim/wgp_server.py` を立ててから使う |
 | `-WgpUv=<exe>` | uv の場所（PATH にないとき） |
-| `-WgpAutoTest=<run\|first>` | 自動テスト。タイトル → その機体で1人プレイ（play.py の `--dry-run` と同じ台本の運転）→ リザルト → 終了。スクショを `Saved/Screenshots/WgpAuto_{menu,race,results}.png`、結果を `Saved/Logs/WeirdGP.log`（`autotest:`）に出す。最長 600 秒 |
+| `-WgpAutoTest=<run\|first>` | 自動テスト。タイトル → その機体で1人プレイ（play.py の `--dry-run` と同じ台本の運転）→ リザルト → 終了。スクショを `Saved/Screenshots/WgpAuto_{menu,race,results}.png`、結果を `Saved/Logs/WeirdGP.log`（`autotest:`）に出す。最長 600 秒。`-WgpAutoTest=menu` はレースをせず、パッド入力でタイトル → 機体選択を開いて一番下まで送り、`WgpAuto_{machines,machines_end}.png` を撮って終わる |
 | `-WgpAutoNpc=<n>` | 自動テストの NPC 数 |
 
 ## メニュー

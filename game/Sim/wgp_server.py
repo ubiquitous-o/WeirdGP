@@ -79,6 +79,8 @@ def list_entries() -> list[dict]:
                 "class": body.get("class", ""),
                 "note": body.get("note", ""),
                 "iters": int(meta.get("iters", 0)),
+                "free_pose": bool(meta.get("free_pose", False)),
+                "assist_ff": bool(meta.get("assist_ff", False)),
                 "glb": str(glb) if glb.exists() else None,
                 "mtime": pol.stat().st_mtime,
             })

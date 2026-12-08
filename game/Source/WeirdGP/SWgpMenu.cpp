@@ -8,6 +8,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Styling/CoreStyle.h"
+#include "Types/NavigationMetaData.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
@@ -46,8 +47,13 @@ void SWgpMenu::Construct(const FArguments& InArgs)
 		.VAlign(VAlign_Center)
 		[
 			SAssignNew(Content, SBox)
-			.WidthOverride(980.f)
-			.MaxDesiredHeight(860.f)
+			.WidthOverride(1080.f)
+			// Never taller than the screen (minus a margin), whatever the window size or DPI,
+			// so the list scrolls instead of running off the bottom.
+			.MaxDesiredHeight_Lambda([this]() {
+				const float H = GetCachedGeometry().GetLocalSize().Y;
+				return FOptionalSize(H > 200.f ? H - 80.f : 860.f);
+			})
 		]
 	];
 	ShowTitle();
@@ -102,14 +108,14 @@ TSharedRef<SWidget> SWgpMenu::MakeButton(const FText& Label, TFunction<void()> O
 	{
 		FirstFocus = Btn;
 	}
+	Order.Emplace(Btn.ToSharedRef(), bBuildingFooter);
 	return SNew(SBox).Padding(FMargin(0.f, 4.f))[Btn.ToSharedRef()];
 }
 
-void SWgpMenu::SetScreen(EScreen S, const FString& Title, TSharedRef<SWidget> Body)
+void SWgpMenu::SetScreen(EScreen S, const FString& Title, TSharedRef<SWidget> Body, TSharedPtr<SWidget> Footer)
 {
 	Screen = S;
-	Content->SetContent(
-		SNew(SVerticalBox)
+	TSharedRef<SVerticalBox> Root = SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 18)
 		[
 			SNew(STextBlock)
@@ -119,10 +125,85 @@ void SWgpMenu::SetScreen(EScreen S, const FString& Title, TSharedRef<SWidget> Bo
 		]
 		+ SVerticalBox::Slot().FillHeight(1.f)
 		[
-			SNew(SScrollBox)
-			+ SScrollBox::Slot()[Body]
-		]);
+			SAssignNew(Scroll, SScrollBox)
+			+ SScrollBox::Slot().Padding(0, 0, 16, 0)[Body]
+		];
+	if (Footer.IsValid())
+	{
+		Root->AddSlot().AutoHeight().Padding(0, 12, 0, 0)[Footer.ToSharedRef()];
+	}
+
+	// Up / down: list buttons in order, the last one leads to the footer, the footer leads
+	// back up to the last list button. Left / right stay geometric (footer is a row).
+	TArray<TSharedRef<SWidget>> List, Foot;
+	for (const TPair<TSharedRef<SWidget>, bool>& P : Order)
+	{
+		if (P.Key->IsEnabled())
+		{
+			(P.Value ? Foot : List).Add(P.Key);
+		}
+	}
+	auto Nav = [](const TSharedRef<SWidget>& W) {
+		TSharedPtr<FNavigationMetaData> M = W->GetMetaData<FNavigationMetaData>();
+		if (!M.IsValid())
+		{
+			M = MakeShared<FNavigationMetaData>();
+			W->AddMetadata(M.ToSharedRef());
+		}
+		return M;
+	};
+	for (int32 I = 0; I < List.Num(); ++I)
+	{
+		if (I > 0)
+		{
+			Nav(List[I])->SetNavigationExplicit(EUINavigation::Up, List[I - 1]);
+		}
+		if (I + 1 < List.Num())
+		{
+			Nav(List[I])->SetNavigationExplicit(EUINavigation::Down, List[I + 1]);
+		}
+		else if (Foot.Num() > 0)
+		{
+			Nav(List[I])->SetNavigationExplicit(EUINavigation::Down, Foot[0]);
+		}
+	}
+	if (List.Num() > 0)
+	{
+		for (const TSharedRef<SWidget>& F : Foot)
+		{
+			Nav(F)->SetNavigationExplicit(EUINavigation::Up, List.Last());
+		}
+	}
+	Order.Reset();
+	bBuildingFooter = false;
+
+	Content->SetContent(Root);
 	FocusFirst();
+}
+
+void SWgpMenu::OnFocusChanging(const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath, const FFocusEvent& InFocusEvent)
+{
+	SCompoundWidget::OnFocusChanging(PreviousFocusPath, NewWidgetPath, InFocusEvent);
+	if (Scroll.IsValid() && NewWidgetPath.IsValid() && NewWidgetPath.ContainsWidget(Scroll.Get()))
+	{
+		Scroll->ScrollDescendantIntoView(NewWidgetPath.GetLastWidget(), true, EDescendantScrollDestination::IntoView, 60.f);
+	}
+}
+
+TArray<FWgpEntry> SWgpMenu::LatestPerMachine() const
+{
+	TMap<FString, FWgpEntry> Best;
+	for (const FWgpEntry& E : Entries)
+	{
+		const FWgpEntry* Cur = Best.Find(E.Machine);
+		if (!Cur || E.Mtime > Cur->Mtime)
+		{
+			Best.Add(E.Machine, E);
+		}
+	}
+	TArray<FWgpEntry> Out;
+	Best.GenerateValueArray(Out);
+	return Out;
 }
 
 void SWgpMenu::FocusFirst()
@@ -328,15 +409,45 @@ void SWgpMenu::ShowMachines()
 	Entries.RemoveAll([](const FWgpEntry& E) { return !E.IsArcade(); });
 
 	TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
+	Box->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[MakeText(
+		TEXT("機体ごとに、学習した方策（lab/runs の run）を新しい順に並べています。日時は policy.npz を書き出した時刻、★最新 はその機体でいちばん新しいもの。")
+		TEXT("NPC には各機体の最新を使います。"), 14, Dim)];
 	if (Entries.Num() == 0)
 	{
 		Box->AddSlot().AutoHeight().Padding(0, 0, 0, 12)[MakeText(TEXT("アーケード用に学習した機体がまだありません。\n") + TrainHint(TEXT("--mode arcade")), 18)];
 	}
-	for (const FWgpEntry& E : Entries)
+
+	// Machines, the one trained most recently first; runs of a machine newest first.
+	TArray<FWgpEntry> Sorted = Entries;
+	TMap<FString, double> Newest;
+	for (const FWgpEntry& E : Sorted)
 	{
-		const FString Label = FString::Printf(TEXT("%s    関節 %d · ゲーム速度 %.2f m/s · 体長 %.2f m · 学習 %d 回%s"),
-			*E.Machine, E.Joints, E.SpeedMax, E.BodyLength, E.Iters, E.Run != E.Machine ? *FString::Printf(TEXT(" · %s"), *E.Run) : TEXT(""));
-		Box->AddSlot().AutoHeight()[MakeButton(FText::FromString(Label), [this, E]() {
+		double& N = Newest.FindOrAdd(E.Machine, 0.0);
+		N = FMath::Max(N, E.Mtime);
+	}
+	Sorted.Sort([&Newest](const FWgpEntry& A, const FWgpEntry& B) {
+		if (A.Machine != B.Machine)
+		{
+			const double NA = Newest[A.Machine], NB = Newest[B.Machine];
+			return NA != NB ? NA > NB : A.Machine < B.Machine;
+		}
+		return A.Mtime > B.Mtime;
+	});
+	const FTimespan ToLocal = FDateTime::Now() - FDateTime::UtcNow();
+	FString Group;
+	for (const FWgpEntry& E : Sorted)
+	{
+		if (E.Machine != Group)
+		{
+			Group = E.Machine;
+			Box->AddSlot().AutoHeight().Padding(0, 14, 0, 2)[MakeText(FString::Printf(TEXT("%s      関節 %d · 体長 %.2f m · ゲーム速度 %.2f m/s"),
+				*E.Machine, E.Joints, E.BodyLength, E.SpeedMax), 18, Accent)];
+		}
+		const FDateTime When = FDateTime::FromUnixTimestamp(int64(E.Mtime)) + ToLocal;
+		const bool bLatest = E.Mtime >= Newest[E.Machine];
+		const FString Label = FString::Printf(TEXT("%s    %s    学習 %d 回    %s%s"),
+			*When.ToString(TEXT("%m/%d %H:%M")), *E.Kind(), E.Iters, *E.Run, bLatest ? TEXT("    ★最新") : TEXT(""));
+		Box->AddSlot().AutoHeight().Padding(24, 0, 0, 0)[MakeButton(FText::FromString(Label), [this, E]() {
 			Picked.Add(E);
 			if (Picked.Num() < NumPlayers)
 			{
@@ -349,19 +460,21 @@ void SWgpMenu::ShowMachines()
 			}
 		})];
 	}
+
+	TSharedRef<SHorizontalBox> Footer = SNew(SHorizontalBox);
+	bBuildingFooter = true;
 	if (Picking == 0)
 	{
-		Box->AddSlot().AutoHeight().Padding(0, 12, 0, 0)[MakeButton(FText::FromString(FString::Printf(TEXT("NPC: %d 台（押して変更）"), NumNpcs)), [this]() {
+		Footer->AddSlot().AutoWidth().Padding(0, 0, 8, 0)[MakeButton(FText::FromString(FString::Printf(TEXT("NPC: %d 台（押して変更）"), NumNpcs)), [this]() {
 			NumNpcs = (NumNpcs + 1) % 4;
 			ShowMachines();
 		})];
 	}
-	Box->AddSlot().AutoHeight()[MakeButton(FText::FromString(TEXT("一覧を更新")), [this]() { ShowMachines(); })];
-	Box->AddSlot().AutoHeight()[MakeButton(FText::FromString(TEXT("戻る")), [this]() { Back(); })];
-	Box->AddSlot().AutoHeight().Padding(0, 12, 0, 0)[MakeText(TEXT("lab/runs/<名前>/policy.npz のあるアーケード用の機体が並びます（学習中の機体も、書き出された時点で出ます）。NPC は大きさの近い機体から選びます。いまは機体どうしはぶつかりません。"), 14, Dim)];
+	Footer->AddSlot().AutoWidth().Padding(0, 0, 8, 0)[MakeButton(FText::FromString(TEXT("一覧を更新")), [this]() { ShowMachines(); })];
+	Footer->AddSlot().AutoWidth()[MakeButton(FText::FromString(TEXT("戻る")), [this]() { Back(); })];
 
 	const FString Title = Mode == EWgpMode::ArcadeMulti ? FString::Printf(TEXT("P%d の機体"), Picking + 1) : FString(TEXT("機体を選ぶ"));
-	SetScreen(EScreen::Machines, Title, Box);
+	SetScreen(EScreen::Machines, Title, Box, Footer);
 }
 
 void SWgpMenu::StartArcade()
@@ -376,7 +489,7 @@ void SWgpMenu::StartArcade()
 		R.bHuman = true;
 		R.PlayerIndex = I;
 	}
-	for (const FWgpEntry& E : WgpPickNpcs(Entries, Picked, FMath::Min(NumNpcs, 8 - Setup.Racers.Num())))
+	for (const FWgpEntry& E : WgpPickNpcs(LatestPerMachine(), Picked,FMath::Min(NumNpcs, 8 - Setup.Racers.Num())))
 	{
 		Setup.Racers.AddDefaulted_GetRef().Entry = E;
 	}

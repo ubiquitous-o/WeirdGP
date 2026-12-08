@@ -34,6 +34,8 @@ public:
 	/** Focus that lands on the menu itself is passed to the first button, so the d-pad has somewhere to start. */
 	virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent) override;
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	/** Keeps the focused button visible in the scrolling list. */
+	virtual void OnFocusChanging(const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath, const FFocusEvent& InFocusEvent) override;
 
 private:
 	enum class EScreen : uint8 { Title, Waiting, PlayerCount, Machines, Stoic, Garage, Results, Message };
@@ -47,7 +49,10 @@ private:
 	void Back();
 	void StartArcade();
 
-	void SetScreen(EScreen S, const FString& Title, TSharedRef<SWidget> Body);
+	/** Body scrolls; Footer (buttons that must always be reachable) stays below it. */
+	void SetScreen(EScreen S, const FString& Title, TSharedRef<SWidget> Body, TSharedPtr<SWidget> Footer = nullptr);
+	/** Newest run of each machine: the NPC pool, and what gets the "最新" mark. */
+	TArray<FWgpEntry> LatestPerMachine() const;
 	TSharedRef<SWidget> MakeButton(const FText& Label, TFunction<void()> OnClick, bool bEnabled = true);
 	TSharedRef<SWidget> MakeText(const FString& S, int32 Size = 18, FLinearColor Color = FLinearColor::White);
 	UWgpSimSubsystem* Sim() const;
@@ -56,6 +61,11 @@ private:
 	TWeakObjectPtr<AWgpGameMode> GameMode;
 	TSharedPtr<SBox> Content;
 	TSharedPtr<SWidget> FirstFocus;
+	TSharedPtr<class SScrollBox> Scroll;
+	/** Buttons of the screen being built, in order; wired up/down in SetScreen. Pad navigation
+	 *  only finds widgets on screen, so rows scrolled out of view need explicit links. */
+	TArray<TPair<TSharedRef<SWidget>, bool>> Order;  // (button, in footer)
+	bool bBuildingFooter = false;
 	TSharedPtr<FActiveTimerHandle> Timer;
 	EScreen Screen = EScreen::Title;
 
