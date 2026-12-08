@@ -17,25 +17,34 @@ GAMMA, LAM, REWARD_SCALE = 0.99, 0.95, 0.1
 
 
 def train(name: str, iters: int, n_envs: int, horizon: int, seed: int, curriculum_frac: float,
-          run: str | None = None) -> Path:
+          run: str | None = None, backend: str = "cpu", init: str | None = None) -> Path:
     torch.manual_seed(seed)
     torch.set_num_threads(8)
     body = load_body(name)
-    env = VecEnv(body, n_envs, seed=seed)
-    ac = ActorCritic(env.spec.obs_dim, env.nu)
+    gpu = backend == "gpu"
+    if gpu:
+        from .env_gpu import GpuVecEnv
+        env = GpuVecEnv(body, n_envs, seed=seed)
+        dev = env.dev
+    else:
+        env = VecEnv(body, n_envs, seed=seed)
+        dev = torch.device("cpu")
+    ac = ActorCritic(env.spec.obs_dim, env.nu).to(dev)
+    if init:  # fine-tune from another run, e.g. GPU-trained weights on the CPU backend
+        ac.load_state_dict(torch.load(RUNS / init / "ckpt.pt", map_location=dev))
     opt = torch.optim.Adam(ac.parameters(), lr=1e-3)
     out = RUNS / (run or name)
     out.mkdir(parents=True, exist_ok=True)
     log =(out / "log.csv").open("w")
     log.write("iter,steps,seconds,level,reward,track,along_ratio,std,kl\n")
 
-    obs = torch.from_numpy(env.observe())
-    buf_obs = torch.zeros(horizon, n_envs, env.spec.obs_dim)
-    buf_act = torch.zeros(horizon, n_envs, env.nu)
-    buf_logp = torch.zeros(horizon, n_envs)
-    buf_val = torch.zeros(horizon, n_envs)
-    buf_rew = torch.zeros(horizon, n_envs)
-    buf_done = torch.zeros(horizon, n_envs)
+    obs = env.observe() if gpu else torch.from_numpy(env.observe())
+    buf_obs = torch.zeros(horizon, n_envs, env.spec.obs_dim, device=dev)
+    buf_act = torch.zeros(horizon, n_envs, env.nu, device=dev)
+    buf_logp = torch.zeros(horizon, n_envs, device=dev)
+    buf_val = torch.zeros(horizon, n_envs, device=dev)
+    buf_rew = torch.zeros(horizon, n_envs, device=dev)
+    buf_done = torch.zeros(horizon, n_envs, device=dev)
     t0 = time.time()
     n_bad = 0
 
@@ -49,6 +58,17 @@ def train(name: str, iters: int, n_envs: int, horizon: int, seed: int, curriculu
                 buf_logp[t] = dist.log_prob(act).sum(-1)
                 buf_val[t] = ac.value(obs)
             buf_obs[t], buf_act[t] = obs, act
+            if gpu:
+                obs, rew, done, info = env.step(act)
+                raw_rewards.append(rew.mean())
+                with torch.no_grad():  # time limit is not a failure: bootstrap through it
+                    v_final = ac.value(info["final_obs"])
+                buf_rew[t] = rew * REWARD_SCALE + GAMMA * v_final * info["timeout"]
+                buf_done[t] = done.float()
+                tracks.append(info["track"].mean())
+                ratios.append(info["along_ratio"])
+                n_bad += info["n_bad"]
+                continue
             next_obs, rew, done, info = env.step(act.numpy())
             raw_rewards.append(float(rew.mean()))  # logged without the bootstrap term below
             rew_t = torch.from_numpy(rew) * REWARD_SCALE
@@ -63,10 +83,14 @@ def train(name: str, iters: int, n_envs: int, horizon: int, seed: int, curriculu
             ratios.append(float(info["along_ratio"]))
             n_bad += info["n_bad"]
 
+        if gpu:  # one host sync per iteration instead of one per step
+            raw_rewards = torch.stack(raw_rewards).cpu().tolist()
+            tracks = torch.stack(tracks).cpu().tolist()
+            ratios = torch.stack(ratios).cpu().tolist()
         with torch.no_grad():
             last_val = ac.value(obs)
-        adv = torch.zeros(horizon, n_envs)
-        gae = torch.zeros(n_envs)
+        adv = torch.zeros(horizon, n_envs, device=dev)
+        gae = torch.zeros(n_envs, device=dev)
         for t in reversed(range(horizon)):
             next_val = last_val if t == horizon - 1 else buf_val[t + 1]
             not_done = 1.0 - buf_done[t]
@@ -97,7 +121,8 @@ def train(name: str, iters: int, n_envs: int, horizon: int, seed: int, curriculu
             ac.export(str(out / "policy.npz"), meta)
             torch.save(ac.state_dict(), out / "ckpt.pt")
     env.close()
-    print(f"done: {out / 'policy.npz'}  unstable resets: {n_bad}")
+    print(f"done: {out / 'policy.npz'}  unstable resets: {int(n_bad)}  "
+          f"{time.time() - t0:.0f}s  backend {backend}")
     return out / "policy.npz"
 
 
@@ -105,10 +130,13 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("machine")
     p.add_argument("--iters", type=int, default=400)
-    p.add_argument("--envs", type=int, default=2048)
+    p.add_argument("--backend", choices=["cpu", "gpu"], default="cpu")
+    p.add_argument("--envs", type=int, help="parallel envs (default: 2048 cpu, 8192 gpu)")
+    p.add_argument("--init", help="start from runs/<init>/ckpt.pt (fine-tuning)")
     p.add_argument("--horizon", type=int, default=32)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--curriculum-frac", type=float, default=0.5)
     p.add_argument("--run", help="output folder under runs/ (default: the machine name)")
     a = p.parse_args()
-    train(a.machine, a.iters, a.envs, a.horizon, a.seed, a.curriculum_frac, a.run)
+    envs = a.envs or (8192 if a.backend == "gpu" else 2048)
+    train(a.machine, a.iters, envs, a.horizon, a.seed, a.curriculum_frac, a.run, a.backend, a.init)

@@ -10,7 +10,19 @@ dependencies = [
     "imageio>=2.34",
     "imageio-ffmpeg>=0.5",
     "matplotlib>=3.8",
+    # GPU backend (design.md 4.2): NVIDIA only, so not on macOS.
+    "mujoco-warp>=4.1; sys_platform != 'darwin'",
+    "warp-lang>=1.15; sys_platform != 'darwin'",
 ]
 
 [tool.uv]
 package = false
+
+# CUDA build of torch on Windows/Linux. cu126 runs on drivers that support CUDA 12.6+.
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu126", marker = "sys_platform != 'darwin'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cu126"
+url = "https://download.pytorch.org/whl/cu126"
+explicit = true
