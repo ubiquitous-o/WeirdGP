@@ -81,7 +81,8 @@ def list_entries() -> list[dict]:
             mode = meta.get("mode", "stoic")
             section = body["arcade"] if mode == "arcade" else body["train"]
             with np.load(pol) as z:
-                if z["w0"].shape[1] != 12 + 3 * len(joints_of(body)):
+                clock = 2 if meta.get("clock", 0) > 0 else 0  # MachineSpec.clock: sin, cos
+                if z["w0"].shape[1] != 12 + 3 * len(joints_of(body)) + clock:
                     continue
             glb = MACHINES_DIR / f"{name}.glb"
             base, stamp = run_name(pol.parent.name)

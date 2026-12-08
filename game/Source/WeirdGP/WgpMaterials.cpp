@@ -82,6 +82,30 @@ UMaterialInstanceDynamic* WgpMat::Make(UObject* Outer, const FLinearColor& Color
 	return M;
 }
 
+UMaterialInstanceDynamic* WgpMat::MakeGhost(UObject* Outer, const FLinearColor& Color, double Opacity)
+{
+	static UMaterialInterface* Ghost = []() {
+		UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/WeirdGP/M_WgpGhost.M_WgpGhost"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		if (M)
+		{
+			M->AddToRoot();
+		}
+		else
+		{
+			UE_LOG(LogWgp, Warning, TEXT("/Game/WeirdGP/M_WgpGhost not found (run Scripts/make_assets.py): hidden parts are drawn opaque"));
+		}
+		return M;
+	}();
+	if (!Ghost)
+	{
+		return Make(Outer, Color);
+	}
+	UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(Ghost, Outer);
+	M->SetVectorParameterValue(TEXT("BaseColor"), Color);
+	M->SetScalarParameterValue(TEXT("Opacity"), Opacity);
+	return M;
+}
+
 UTexture2D* WgpMat::Decode(const TArray<uint8>& Bytes)
 {
 	if (Bytes.Num() == 0)

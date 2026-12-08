@@ -27,7 +27,8 @@ public:
 	void SetPoses(const TArray<FTransform>& Poses);
 
 private:
-	void BuildFromGeoms(int32 Body, const TArray<TSharedPtr<FJsonValue>>& Geoms);
+	/** bOnlyHidden: only the non-colliding geoms (for a body the glb has no node for). */
+	void BuildFromGeoms(int32 Body, const TArray<TSharedPtr<FJsonValue>>& Geoms, bool bOnlyHidden = false);
 
 	UPROPERTY()
 	TArray<TObjectPtr<USceneComponent>> Frames;

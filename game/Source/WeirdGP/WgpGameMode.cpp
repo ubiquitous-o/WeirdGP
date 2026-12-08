@@ -191,19 +191,28 @@ void AWgpGameMode::AutoStep()
 		}
 		break;
 	case 206:
-		if (InStage > 1.0)
+	{
+		double Secs = 0.0;  // -WgpAutoWatchSecs=<s>: keep the race going this long
+		FParse::Value(FCommandLine::Get(), TEXT("WgpAutoWatchSecs="), Secs);
+		if (InStage > 1.0 && (!Race || Race->GetRaceTime() >= Secs || Race->GetPhase() == EWgpRacePhase::Done))
 		{
+			if (Secs > 0.0)
+			{
+				AutoShot(TEXT("watch_end"));
+			}
 			if (Race)
 			{
 				UE_LOG(LogWgp, Display, TEXT("autotest: course %s length=%.2f m, race time %.1f s"), Race->GetOval().bStraight ? TEXT("straight") : TEXT("oval"), Race->GetOval().Length, Race->GetRaceTime());
 				for (const FWgpRacer& R : Race->GetRacers())
 				{
-					UE_LOG(LogWgp, Display, TEXT("autotest: racer %s (%s) progress=%.2f m dev=%.2f up=%.2f respawns=%d"), *R.Name, *R.Setup.Entry.Base, R.Progress, R.Dev, R.Up, R.Respawns);
+					UE_LOG(LogWgp, Display, TEXT("autotest: racer %s (%s) laps=%d progress=%.2f m finished=%d time=%.2f dev=%.2f up=%.2f respawns=%d"), *R.Name, *R.Setup.Entry.Base,
+						R.Laps, R.Progress, R.bFinished ? 1 : 0, R.FinishTime, R.Dev, R.Up, R.Respawns);
 				}
 			}
 			Quit(TEXT("watch done"));
 		}
 		break;
+	}
 	case 100:
 		if (InStage > 1.5)
 		{

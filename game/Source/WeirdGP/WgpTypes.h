@@ -48,6 +48,10 @@ struct FWgpEntry
 	FString Kind() const
 	{
 		const FString& B = Base.IsEmpty() ? Run : Base;
+		if (B.StartsWith(TEXT("ballast_")))
+		{
+			return TEXT("アシストなし・重り付き");
+		}
 		if (B.StartsWith(TEXT("drive_")) || Command == TEXT("drive"))
 		{
 			return TEXT("アシストなし・前進＋旋回");

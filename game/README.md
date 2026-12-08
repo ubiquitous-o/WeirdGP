@@ -65,7 +65,9 @@
 - 初期の箱の機体（`stapler`, `laptop`, `desk_lamp`）と、`_` で始まるフォルダ（試運転）は出さない
 - meta の `mode` が `arcade` ならアーケード、無いか `stoic` ならストイックに並ぶ（`drive_` / `move_` はアシストなしなのでストイック側）
 
-run のフォルダ名は `YYYYMMDD_HHMM_<名前>`（lab の train.py が付ける）。画面には先頭の日時と、残りの名前から決めた種類を出す: `ph_*` 本番 / `exp_` 実験 / `free_` 試し・姿勢自由 / `swing_` `mass_` `wide_` 試し・浮いた部品だけ押す / `move_` アシストなし・姿勢自由 / `drive_` アシストなし・前進＋旋回。
+run のフォルダ名は `YYYYMMDD_HHMM_<名前>`（lab の train.py が付ける）。画面には先頭の日時と、残りの名前から決めた種類を出す: `ph_*` 本番 / `exp_` 実験 / `free_` 試し・姿勢自由 / `swing_` `mass_` `wide_` 試し・浮いた部品だけ押す / `move_` アシストなし・姿勢自由 / `drive_` アシストなし・前進＋旋回 / `ballast_` アシストなし・重り付き。
+
+glb にノードの無い部品のうち、当たり判定の無いもの（lab が機体の中に入れる重り `ballast_y` など）は、半透明のオレンジの形で描く（`/Game/WeirdGP/M_WgpGhost`。2 cm 未満の運び役 `ballast_x` などは描かない）。
 
 見た目は `lab/machines/<machine>.glb`（ガレージで作ったもの。パーツごとのノードを MuJoCo の body の姿勢で動かす）。glb が無い機体は body.json の当たり判定の箱で描く。
 

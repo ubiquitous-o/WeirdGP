@@ -5,6 +5,7 @@
 /Game/WeirdGP/M_WgpPart: the base material every runtime mesh uses. Parameters:
   BaseColorTex (texture, default white), BaseColor (vector), Roughness (scalar).
 Two-sided, so garage meshes look right whatever their winding.
+/Game/WeirdGP/M_WgpGhost: translucent orange for hidden parts (ballast). BaseColor, Opacity.
 """
 import unreal
 
@@ -46,4 +47,33 @@ mel.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
 
 mel.recompile_material(mat)
 eal.save_asset(FULL, only_if_is_dirty=False)
+
+
+# /Game/WeirdGP/M_WgpGhost: translucent, for parts that are not in the glb and do not
+# collide (e.g. the ballast weight): BaseColor (vector), Opacity (scalar).
+GHOST = f"{PATH}/M_WgpGhost"
+if eal.does_asset_exist(GHOST):
+    ghost = eal.load_asset(GHOST)
+    mel.delete_all_material_expressions(ghost)
+else:
+    ghost = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
+        "M_WgpGhost", PATH, unreal.Material, unreal.MaterialFactoryNew())
+ghost.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+ghost.set_editor_property("two_sided", True)
+# The ballast sits inside the machine's body: draw it through the surfaces around it.
+ghost.set_editor_property("disable_depth_test", True)
+gcol = mel.create_material_expression(ghost, unreal.MaterialExpressionVectorParameter, -600, 0)
+gcol.set_editor_property("parameter_name", "BaseColor")
+gcol.set_editor_property("default_value", unreal.LinearColor(1.0, 0.45, 0.05, 1.0))
+mel.connect_material_property(gcol, "", unreal.MaterialProperty.MP_BASE_COLOR)
+glow = mel.create_material_expression(ghost, unreal.MaterialExpressionMultiply, -300, 150)
+glow.set_editor_property("const_b", 0.35)
+mel.connect_material_expressions(gcol, "", glow, "A")
+mel.connect_material_property(glow, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+gop = mel.create_material_expression(ghost, unreal.MaterialExpressionScalarParameter, -600, 300)
+gop.set_editor_property("parameter_name", "Opacity")
+gop.set_editor_property("default_value", 0.45)
+mel.connect_material_property(gop, "", unreal.MaterialProperty.MP_OPACITY)
+mel.recompile_material(ghost)
+eal.save_asset(GHOST, only_if_is_dirty=False)
 unreal.log("make_assets: done")

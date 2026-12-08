@@ -57,6 +57,12 @@ void AWgpMachineActor::Build(const TArray<FString>& BodyNames, const TArray<TArr
 			const TArray<FWgpMeshSection>* Secs = Glb.Parts.Find(BodyNames[B]);
 			if (!Secs)
 			{
+				// Not in the glb (e.g. the ballast weight the lab adds inside a machine): show
+				// its non-colliding geoms as translucent markers so its motion can be seen.
+				if (Geoms.IsValidIndex(B))
+				{
+					BuildFromGeoms(B, Geoms[B], true);
+				}
 				continue;
 			}
 			UProceduralMeshComponent* PM = NewObject<UProceduralMeshComponent>(this, *FString::Printf(TEXT("Mesh_%s"), *BodyNames[B]));
@@ -83,7 +89,7 @@ void AWgpMachineActor::Build(const TArray<FString>& BodyNames, const TArray<TArr
 	}
 }
 
-void AWgpMachineActor::BuildFromGeoms(int32 Body, const TArray<TSharedPtr<FJsonValue>>& Geoms)
+void AWgpMachineActor::BuildFromGeoms(int32 Body, const TArray<TSharedPtr<FJsonValue>>& Geoms, bool bOnlyHidden)
 {
 	static UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
 	static UStaticMesh* Cylinder = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
@@ -94,6 +100,12 @@ void AWgpMachineActor::BuildFromGeoms(int32 Body, const TArray<TSharedPtr<FJsonV
 	{
 		const TSharedPtr<FJsonObject> G = GV->AsObject();
 		const FString Type = G->GetStringField(TEXT("type"));
+		bool bCollide = true;
+		G->TryGetBoolField(TEXT("collide"), bCollide);
+		if (bOnlyHidden && bCollide)
+		{
+			continue;  // a colliding part missing from the glb: leave it as the glb has it
+		}
 		TArray<double> Size;
 		for (const TSharedPtr<FJsonValue>& V : G->GetArrayField(TEXT("size")))
 		{
@@ -142,6 +154,10 @@ void AWgpMachineActor::BuildFromGeoms(int32 Body, const TArray<TSharedPtr<FJsonV
 		{
 			continue;
 		}
+		if (!bCollide && Extent.GetMax() < 0.02)
+		{
+			continue;  // a tiny carrier (ballast_x holds ballast_y): nothing to see
+		}
 		FLinearColor Color(0.7f, 0.7f, 0.7f);
 		const TArray<TSharedPtr<FJsonValue>>* Rgba = nullptr;
 		if (G->TryGetArrayField(TEXT("rgba"), Rgba) && Rgba->Num() >= 3)
@@ -156,7 +172,14 @@ void AWgpMachineActor::BuildFromGeoms(int32 Body, const TArray<TSharedPtr<FJsonV
 		C->SetRelativeLocation(WgpCoords::Pos(Pos.X, Pos.Y, Pos.Z));
 		C->SetRelativeRotation(WgpCoords::Rot(Rot.W, Rot.X, Rot.Y, Rot.Z));
 		C->SetRelativeScale3D(Extent);  // engine shapes are 100 cm = 1 m across
-		C->SetMaterial(0, WgpMat::Make(this, Color));
+		// Non-colliding parts (ballast): translucent orange, drawn after the machine's own
+		// surfaces so they show through.
+		C->SetMaterial(0, bCollide ? WgpMat::Make(this, Color) : WgpMat::MakeGhost(this, FLinearColor(1.0f, 0.45f, 0.05f)));
+		if (!bCollide)
+		{
+			C->SetCastShadow(false);
+			C->SetTranslucentSortPriority(10);
+		}
 		C->RegisterComponent();
 	}
 }
