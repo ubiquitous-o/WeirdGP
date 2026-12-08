@@ -1,0 +1,16 @@
+[project]
+name = "wgp-lab"
+version = "0.0.1"
+description = "Weird GP phase 0: train everyday objects to follow a velocity command in MuJoCo"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+    "mujoco>=3.3",
+    "numpy>=1.26",
+    "torch>=2.4",
+    "imageio>=2.34",
+    "imageio-ffmpeg>=0.5",
+    "matplotlib>=3.8",
+]
+
+[tool.uv]
+package = false

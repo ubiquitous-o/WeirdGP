@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "name": "stapler",
+  "class": "light",
+  "note": "Base plate + top arm. The arm opens past 180 deg (tacking mode) so it can reach the floor behind the pivot, and twists a little sideways for steering.",
+  "train": { "speed_max": 0.3, "spawn_height": 0.02, "body_length": 0.17 },
+  "parts": [
+    {
+      "name": "base",
+      "parent": null,
+      "geoms": [
+        { "type": "box", "size": [0.085, 0.02, 0.006], "mass": 0.12, "material": "rubber", "rgba": [0.15, 0.15, 0.17, 1] }
+      ]
+    },
+    {
+      "name": "arm",
+      "parent": "base",
+      "pos": [-0.075, 0, 0.02],
+      "joints": [
+        { "name": "twist", "type": "hinge", "axis": [0, 0, 1], "range": [-25, 25], "kp": 3.0, "kv": 0.06, "max_force": 0.6, "damping": 0.005 },
+        { "name": "jaw", "type": "hinge", "axis": [0, -1, 0], "range": [0, 200], "kp": 3.0, "kv": 0.06, "max_force": 0.6, "damping": 0.005 }
+      ],
+      "geoms": [
+        { "type": "box", "size": [0.08, 0.018, 0.012], "pos": [0.08, 0, 0], "mass": 0.15, "material": "plastic", "rgba": [0.85, 0.2, 0.2, 1] }
+      ]
+    }
+  ]
+}

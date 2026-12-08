@@ -1,0 +1,114 @@
+"""Train one machine:  uv run python -m wgp.train stapler --iters 400"""
+from __future__ import annotations
+
+import argparse
+import time
+from pathlib import Path
+
+import numpy as np
+import torch
+
+from .body import load_body
+from .env import OBS_SCHEMA, VecEnv
+from .ppo import ActorCritic, ppo_update
+
+RUNS = Path(__file__).resolve().parent.parent / "runs"
+GAMMA, LAM, REWARD_SCALE = 0.99, 0.95, 0.1
+
+
+def train(name: str, iters: int, n_envs: int, horizon: int, seed: int, curriculum_frac: float,
+          run: str | None = None) -> Path:
+    torch.manual_seed(seed)
+    torch.set_num_threads(8)
+    body = load_body(name)
+    env = VecEnv(body, n_envs, seed=seed)
+    ac = ActorCritic(env.spec.obs_dim, env.nu)
+    opt = torch.optim.Adam(ac.parameters(), lr=1e-3)
+    out = RUNS / (run or name)
+    out.mkdir(parents=True, exist_ok=True)
+    log =(out / "log.csv").open("w")
+    log.write("iter,steps,seconds,level,reward,track,along_ratio,std,kl\n")
+
+    obs = torch.from_numpy(env.observe())
+    buf_obs = torch.zeros(horizon, n_envs, env.spec.obs_dim)
+    buf_act = torch.zeros(horizon, n_envs, env.nu)
+    buf_logp = torch.zeros(horizon, n_envs)
+    buf_val = torch.zeros(horizon, n_envs)
+    buf_rew = torch.zeros(horizon, n_envs)
+    buf_done = torch.zeros(horizon, n_envs)
+    t0 = time.time()
+    n_bad = 0
+
+    for it in range(iters):
+        env.level = min(1.0, it / max(1.0, curriculum_frac * iters))
+        tracks, ratios, raw_rewards = [], [], []
+        for t in range(horizon):
+            with torch.no_grad():
+                dist = ac.dist(obs)
+                act = dist.sample()
+                buf_logp[t] = dist.log_prob(act).sum(-1)
+                buf_val[t] = ac.value(obs)
+            buf_obs[t], buf_act[t] = obs, act
+            next_obs, rew, done, info = env.step(act.numpy())
+            raw_rewards.append(float(rew.mean()))  # logged without the bootstrap term below
+            rew_t = torch.from_numpy(rew) * REWARD_SCALE
+            if "final_obs" in info:  # time limit is not a failure: bootstrap through it
+                with torch.no_grad():
+                    v_final = ac.value(torch.from_numpy(info["final_obs"]))
+                rew_t[torch.from_numpy(info["timeout"])] += GAMMA * v_final
+            buf_rew[t] = rew_t
+            buf_done[t] = torch.from_numpy(done.astype(np.float32))
+            obs = torch.from_numpy(next_obs)
+            tracks.append(float(info["track"].mean()))
+            ratios.append(float(info["along_ratio"]))
+            n_bad += info["n_bad"]
+
+        with torch.no_grad():
+            last_val = ac.value(obs)
+        adv = torch.zeros(horizon, n_envs)
+        gae = torch.zeros(n_envs)
+        for t in reversed(range(horizon)):
+            next_val = last_val if t == horizon - 1 else buf_val[t + 1]
+            not_done = 1.0 - buf_done[t]
+            delta = buf_rew[t] + GAMMA * next_val * not_done - buf_val[t]
+            gae = delta + GAMMA * LAM * not_done * gae
+            adv[t] = gae
+        batch = {
+            "obs": buf_obs.flatten(0, 1),
+            "act": buf_act.flatten(0, 1),
+            "logp": buf_logp.flatten(),
+            "adv": adv.flatten(),
+            "ret": (adv + buf_val).flatten(),
+        }
+        stats = ppo_update(ac, opt, batch)
+        ac.update_norm(batch["obs"])
+
+        steps = (it + 1) * horizon * n_envs
+        row = (it, steps, time.time() - t0, env.level, float(np.mean(raw_rewards)),
+               float(np.mean(tracks)), float(np.mean(ratios)), stats["std"], stats["kl"])
+        log.write(",".join(f"{v:.5g}" for v in row) + "\n")
+        log.flush()
+        if it % 20 == 0 or it == iters - 1:
+            print(f"it {it:4d}  steps {steps/1e6:6.1f}M  {row[2]:6.0f}s  level {env.level:.2f}  "
+                  f"rew {row[4]:.3f}  track {row[5]:.3f}  along {row[6]:.2f}  std {row[7]:.2f}",
+                  flush=True)
+        if it % 50 == 0 or it == iters - 1:
+            meta = {"machine": name, "obs_schema": OBS_SCHEMA, "iters": it + 1, "steps": steps}
+            ac.export(str(out / "policy.npz"), meta)
+            torch.save(ac.state_dict(), out / "ckpt.pt")
+    env.close()
+    print(f"done: {out / 'policy.npz'}  unstable resets: {n_bad}")
+    return out / "policy.npz"
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser()
+    p.add_argument("machine")
+    p.add_argument("--iters", type=int, default=400)
+    p.add_argument("--envs", type=int, default=2048)
+    p.add_argument("--horizon", type=int, default=32)
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--curriculum-frac", type=float, default=0.5)
+    p.add_argument("--run", help="output folder under runs/ (default: the machine name)")
+    a = p.parse_args()
+    train(a.machine, a.iters, a.envs, a.horizon, a.seed, a.curriculum_frac, a.run)

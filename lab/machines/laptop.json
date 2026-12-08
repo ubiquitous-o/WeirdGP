@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "name": "laptop",
+  "class": "middle",
+  "note": "Convertible laptop: the screen folds almost all the way around (yoga hinge) and swivels left/right.",
+  "train": { "speed_max": 0.4, "spawn_height": 0.02, "body_length": 0.22 },
+  "parts": [
+    {
+      "name": "base",
+      "parent": null,
+      "geoms": [
+        { "type": "box", "size": [0.11, 0.16, 0.008], "mass": 1.0, "material": "rubber", "rgba": [0.55, 0.57, 0.6, 1] }
+      ]
+    },
+    {
+      "name": "screen",
+      "parent": "base",
+      "pos": [-0.11, 0, 0.013],
+      "joints": [
+        { "name": "swivel", "type": "hinge", "axis": [0, 0, 1], "range": [-40, 40], "kp": 20.0, "kv": 0.4, "max_force": 4.0, "damping": 0.02 },
+        { "name": "lid", "type": "hinge", "axis": [0, -1, 0], "range": [0, 300], "kp": 20.0, "kv": 0.4, "max_force": 4.0, "damping": 0.02 }
+      ],
+      "geoms": [
+        { "type": "box", "size": [0.11, 0.16, 0.004], "pos": [0.11, 0, 0], "mass": 0.5, "material": "plastic", "rgba": [0.2, 0.22, 0.25, 1] }
+      ]
+    }
+  ]
+}

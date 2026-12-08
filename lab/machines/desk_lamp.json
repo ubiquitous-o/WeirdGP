@@ -1,0 +1,50 @@
+{
+  "schema": 1,
+  "name": "desk_lamp",
+  "class": "middle",
+  "note": "Round base, two-segment arm, shade. Swivel at the base, pitch at shoulder, elbow and neck.",
+  "train": { "speed_max": 0.5, "spawn_height": 0.02, "body_length": 0.25 },
+  "parts": [
+    {
+      "name": "base",
+      "parent": null,
+      "geoms": [
+        { "type": "cylinder", "size": [0.08, 0.012], "mass": 0.8, "material": "rubber", "rgba": [0.2, 0.2, 0.22, 1] }
+      ]
+    },
+    {
+      "name": "lower_arm",
+      "parent": "base",
+      "pos": [0, 0, 0.02],
+      "joints": [
+        { "name": "swivel", "type": "hinge", "axis": [0, 0, 1], "range": [-120, 120], "kp": 10.0, "kv": 0.3, "max_force": 2.0, "damping": 0.02 },
+        { "name": "shoulder", "type": "hinge", "axis": [0, 1, 0], "range": [-80, 80], "kp": 30.0, "kv": 1.2, "max_force": 6.0, "damping": 0.02 }
+      ],
+      "geoms": [
+        { "type": "capsule", "size": [0.008], "fromto": [0, 0, 0, 0, 0, 0.22], "mass": 0.15, "material": "metal", "rgba": [0.8, 0.8, 0.82, 1] }
+      ]
+    },
+    {
+      "name": "upper_arm",
+      "parent": "lower_arm",
+      "pos": [0, 0, 0.22],
+      "joints": [
+        { "name": "elbow", "type": "hinge", "axis": [0, 1, 0], "range": [-140, 140], "kp": 20.0, "kv": 0.45, "max_force": 4.0, "damping": 0.02 }
+      ],
+      "geoms": [
+        { "type": "capsule", "size": [0.008], "fromto": [0, 0, 0, 0, 0, 0.2], "mass": 0.12, "material": "metal", "rgba": [0.8, 0.8, 0.82, 1] }
+      ]
+    },
+    {
+      "name": "head",
+      "parent": "upper_arm",
+      "pos": [0, 0, 0.2],
+      "joints": [
+        { "name": "neck", "type": "hinge", "axis": [0, 1, 0], "range": [-90, 90], "kp": 5.0, "kv": 0.06, "max_force": 1.0, "damping": 0.01 }
+      ],
+      "geoms": [
+        { "type": "cylinder", "size": [0.05, 0.035], "pos": [0.03, 0, 0.02], "euler": [0, 90, 0], "mass": 0.2, "material": "plastic", "rgba": [0.95, 0.75, 0.2, 1] }
+      ]
+    }
+  ]
+}
