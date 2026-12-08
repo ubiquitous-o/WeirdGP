@@ -527,16 +527,28 @@ void AWgpRace::UpdateRace(int32 Index)
 	}
 	if (R.OffTimer > OffCourseRespawnS || R.FallTimer > FallenRespawnS || (!R.Setup.bHuman && R.StuckTimer > StuckRespawnS))
 	{
+		UE_LOG(LogWgp, Display, TEXT("respawn %d %s: reason=%s pos=(%.2f,%.2f) s=%.2f dev=%.2f progress=%.2f next_cp=%d len=%.2f hw=%.2f"),
+			Index, *R.Setup.Entry.Run,
+			R.OffTimer > OffCourseRespawnS ? TEXT("off") : R.FallTimer > FallenRespawnS ? TEXT("fallen") : TEXT("stuck"),
+			R.Pos.X, R.Pos.Y, S, R.Dev, R.Progress, R.NextCheckpoint, Oval.Length, Oval.HalfWidth);
+		const FVector2D From = R.Pos;
 		Respawn(Index);
+		UE_LOG(LogWgp, Display, TEXT("respawn %d: moved %.2f m (body %.2f m)"), Index, FVector2D::Distance(From, R.Pos), R.BodyLength);
 	}
 }
 
 void AWgpRace::Respawn(int32 Index)
 {
 	FWgpRacer& R = Racers[Index];
-	const int32 Cp = FMath::Clamp(R.NextCheckpoint - 1, 0, NumCheckpoints - 1);
-	const double CpProgress = Cp * Oval.Length / NumCheckpoints;
+	// Put it back on the centre line next to where it is, not at the last checkpoint (that
+	// could be 1/8 lap back and looked like a warp). Never ahead of the progress it has
+	// earned, so leaving the course to cut a corner gains nothing.
+	double Here, Dev;
+	Oval.Nearest(R.Pos, Here, Dev);
+	const double CpProgress = R.Progress + FMath::Min(Oval.WrapDelta(Here - R.Progress), 0.0);
 	const double S = CpProgress;
+	const double CpLen = Oval.Length / NumCheckpoints;
+	R.NextCheckpoint = FMath::Clamp(FMath::Min(R.NextCheckpoint, FMath::FloorToInt(CpProgress / CpLen) + 1), 1, NumCheckpoints);
 	const FVector2D P = Oval.Point(S);
 	const FVector2D T = Oval.Tangent(S);
 	const double Yaw = FMath::Atan2(T.Y, T.X);
