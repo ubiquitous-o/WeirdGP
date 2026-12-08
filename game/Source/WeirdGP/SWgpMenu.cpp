@@ -127,11 +127,35 @@ void SWgpMenu::SetScreen(EScreen S, const FString& Title, TSharedRef<SWidget> Bo
 
 void SWgpMenu::FocusFirst()
 {
-	if (FSlateApplication::IsInitialized())
+	if (!FSlateApplication::IsInitialized())
 	{
-		TSharedPtr<SWidget> Target = FirstFocus.IsValid() ? FirstFocus : TSharedPtr<SWidget>(AsShared());
-		FSlateApplication::Get().SetAllUserFocus(Target, EFocusCause::SetDirectly);
+		return;
 	}
+	TSharedPtr<SWidget> Target = FirstFocus.IsValid() ? FirstFocus : TSharedPtr<SWidget>(AsShared());
+	FSlateApplication::Get().SetAllUserFocus(Target, EFocusCause::SetDirectly);
+	// Input-mode changes apply their focus at the end of the frame, and a freshly built screen may
+	// not be in the window yet; try again next frame unless the user already moved somewhere inside.
+	TWeakPtr<SWidget> WeakTarget = Target;
+	RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateLambda([this, WeakTarget](double, float) {
+		const TSharedPtr<SWidget> T = WeakTarget.Pin();
+		if (T.IsValid() && T == FirstFocus)
+		{
+			if (!HasFocusedDescendants())
+			{
+				FSlateApplication::Get().SetAllUserFocus(T, EFocusCause::SetDirectly);
+			}
+		}
+		return EActiveTimerReturnType::Stop;
+	}));
+}
+
+FReply SWgpMenu::OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent)
+{
+	if (FirstFocus.IsValid())
+	{
+		return FReply::Handled().SetUserFocus(FirstFocus.ToSharedRef(), EFocusCause::SetDirectly, true);
+	}
+	return FReply::Handled();
 }
 
 FReply SWgpMenu::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)

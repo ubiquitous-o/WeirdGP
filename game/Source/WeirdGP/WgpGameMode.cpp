@@ -15,6 +15,7 @@
 #include "Engine/LocalPlayer.h"
 #include "Engine/SkyLight.h"
 #include "Engine/World.h"
+#include "Framework/Application/SlateApplication.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
@@ -72,6 +73,22 @@ void AWgpGameMode::AutoStep()
 	case 0:  // title screen with the sidecar connected
 		if (Sim && Sim->EnsureConnected() && InStage > 2.0)
 		{
+			// Gamepad check: the first button must hold focus, and d-pad down / up must move it.
+			FSlateApplication& App = FSlateApplication::Get();
+			auto Describe = [this, &App]() {
+				const TSharedPtr<SWidget> W = App.GetUserFocusedWidget(0);
+				const TSharedPtr<SWidget> First = Menu ? Menu->GetFirstFocus() : nullptr;
+				return FString::Printf(TEXT("%s first=%s"), W.IsValid() ? *W->GetTypeAsString() : TEXT("none"), W.IsValid() && W == First ? TEXT("yes") : TEXT("no"));
+			};
+			auto Press = [&App](const FKey& K) {
+				App.ProcessKeyDownEvent(FKeyEvent(K, FModifierKeysState(), 0, false, 0, 0));
+				App.ProcessKeyUpEvent(FKeyEvent(K, FModifierKeysState(), 0, false, 0, 0));
+			};
+			UE_LOG(LogWgp, Display, TEXT("autotest: pad focus start: %s"), *Describe());
+			Press(EKeys::Gamepad_DPad_Down);
+			UE_LOG(LogWgp, Display, TEXT("autotest: pad focus after down: %s"), *Describe());
+			Press(EKeys::Gamepad_DPad_Up);
+			UE_LOG(LogWgp, Display, TEXT("autotest: pad focus after up: %s"), *Describe());
 			AutoShot(TEXT("menu"));
 			Next();
 		}
@@ -227,7 +244,8 @@ void AWgpGameMode::ShowMenu()
 	if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0))
 	{
 		FInputModeUIOnly Mode;
-		Mode.SetWidgetToFocus(Menu);
+		const TSharedPtr<SWidget> First = Menu->GetFirstFocus();
+		Mode.SetWidgetToFocus(First.IsValid() ? First : TSharedPtr<SWidget>(Menu));
 		PC->SetInputMode(Mode);
 		PC->bShowMouseCursor = true;
 		if (!Race)

@@ -26,9 +26,13 @@ public:
 	void ShowTitle();
 	void ShowResults(const TArray<FWgpResult>& Results);
 	void ShowMessage(const FString& Title, const FString& Body);
+	/** Focus the first button now and once more on the next frame (after deferred input-mode focus). */
 	void FocusFirst();
+	TSharedPtr<SWidget> GetFirstFocus() const { return FirstFocus; }
 
 	virtual bool SupportsKeyboardFocus() const override { return true; }
+	/** Focus that lands on the menu itself is passed to the first button, so the d-pad has somewhere to start. */
+	virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent) override;
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
 private:
