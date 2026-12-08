@@ -125,5 +125,15 @@ void AWgpHUD::DrawHUD()
 		Text(FString::Printf(TEXT("%d. %-22s %s   %.2f m/s"), Race->RankOf(I), *R.Name, *State, R.Vel.Size()), X, Y, U, C);
 		Y += Line;
 	}
-	Text(TEXT("LB/RB or Z/X: switch camera   Start/Esc: menu"), X, H - 34 * U, 0.75 * U, FLinearColor(1, 1, 1, 0.8f));
+	const FLinearColor Hint(1, 1, 1, 0.8f);
+	if (Race->IsFreeCam())
+	{
+		Text(TEXT("FREE CAMERA   L stick / WASD: move   R stick / arrows / right-drag: look   RT,LT / E,Q: up, down   A / Shift: fast"), X, H - 58 * U, 0.75 * U, Hint);
+		Text(TEXT("Y / C: follow camera   R3 / V: reset   LB/RB or Z/X: follow next   Start/Esc: menu"), X, H - 34 * U, 0.75 * U, Hint);
+	}
+	else
+	{
+		Text(TEXT("R stick / A,D: orbit   R stick up,down / R,F: tilt   L stick / W,S: zoom   R3 / V: reset"), X, H - 58 * U, 0.75 * U, Hint);
+		Text(TEXT("Y / C: free camera   LB/RB or Z/X: switch machine   Start/Esc: menu"), X, H - 34 * U, 0.75 * U, Hint);
+	}
 }

@@ -21,7 +21,7 @@ namespace
 	};
 	typedef uint32 (*FXInputGetState)(uint32, FXInputState*);
 
-	constexpr uint16 BtnStart = 0x0010, BtnBack = 0x0020, BtnLB = 0x0100, BtnRB = 0x0200, BtnA = 0x1000;
+	constexpr uint16 BtnStart = 0x0010, BtnBack = 0x0020, BtnLB = 0x0100, BtnRB = 0x0200, BtnA = 0x1000, BtnY = 0x8000, BtnRThumb = 0x0080;
 }
 
 void FWgpPad::Merge(const FWgpPad& O)
@@ -30,6 +30,10 @@ void FWgpPad::Merge(const FWgpPad& O)
 	{
 		Stick = O.Stick;
 		Speed = O.Speed;
+	}
+	else if (Stick.IsNearlyZero() && O.Stick.IsNearlyZero())
+	{
+		Speed = FMath::Max(Speed, O.Speed);  // trigger alone (watching camera: up)
 	}
 	if (FMath::Abs(O.CamX) > FMath::Abs(CamX))
 	{
@@ -41,6 +45,17 @@ void FWgpPad::Merge(const FWgpPad& O)
 	bPrev |= O.bPrev;
 	bNext |= O.bNext;
 	bAccept |= O.bAccept;
+	if (O.Move.SizeSquared() > Move.SizeSquared())
+	{
+		Move = O.Move;
+	}
+	if (FMath::Abs(O.CamY) > FMath::Abs(CamY))
+	{
+		CamY = O.CamY;
+	}
+	LeftTrigger = FMath::Max(LeftTrigger, O.LeftTrigger);
+	bCamMode |= O.bCamMode;
+	bCamReset |= O.bCamReset;
 }
 
 FWgpInput::FWgpInput()
@@ -106,6 +121,12 @@ bool FWgpInput::ReadPad(int32 Index, FWgpPad& Out) const
 	Out.bMenu = (St.Buttons & BtnStart) != 0;
 	Out.bPrev = (St.Buttons & BtnLB) != 0;
 	Out.bNext = (St.Buttons & BtnRB) != 0;
+	Out.Move = Mag < StickDeadzone ? FVector2D::ZeroVector : FVector2D(LX, LY) / Mag * FMath::Min(1.0, (Mag - StickDeadzone) / (1.0 - StickDeadzone));
+	const double RY = St.ThumbRY / 32767.0;
+	Out.CamY = FMath::Abs(RY) < StickDeadzone ? 0.0 : RY;
+	Out.LeftTrigger = St.LeftTrigger / 255.0;
+	Out.bCamMode = (St.Buttons & BtnY) != 0;
+	Out.bCamReset = (St.Buttons & BtnRThumb) != 0;
 	return true;
 }
 

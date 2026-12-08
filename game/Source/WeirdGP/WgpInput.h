@@ -16,6 +16,12 @@ struct FWgpPad
 	bool bPrev = false;  // LB: previous camera target (stoic)
 	bool bNext = false;  // RB: next camera target (stoic)
 	bool bAccept = false;
+	// Watching-camera extras (stoic); pads only, the keyboard is read separately for these.
+	FVector2D Move = FVector2D::ZeroVector;  // left stick, analog (dead zone removed)
+	double CamY = 0.0;         // right stick y
+	double LeftTrigger = 0.0;  // 0..1
+	bool bCamMode = false;     // Y: follow <-> free camera
+	bool bCamReset = false;    // right stick click: reset the view
 
 	void Merge(const FWgpPad& O);
 };

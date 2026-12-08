@@ -91,12 +91,90 @@ void AWgpGameMode::AutoStep()
 			UE_LOG(LogWgp, Display, TEXT("autotest: pad focus after up: %s"), *Describe());
 			AutoShot(TEXT("menu"));
 			Next();
+			if (AutoRun == TEXT("watch"))
+			{
+				AutoStage = 200;  // watching-camera check (stoic camera), no menu walk
+			}
 			if (AutoRun == TEXT("menu"))
 			{
 				// Menu-only check: open the machine list with the pad (A) and walk to its end.
 				AutoStage = 100;
 				Press(EKeys::Gamepad_FaceButton_Bottom);
 			}
+		}
+		break;
+	case 200:  // all-NPC race (the stoic camera path) with scripted camera input
+	{
+		if (InStage < 1.0)
+		{
+			break;
+		}
+		TArray<FWgpEntry> Entries;
+		FString Err;
+		if (!Sim->ListEntries(Entries, Err))
+		{
+			Quit(TEXT("list failed"));
+			return;
+		}
+		Entries.RemoveAll([](const FWgpEntry& E) { return !E.IsArcade(); });
+		FWgpRaceSetup Setup;
+		Setup.Mode = EWgpMode::Stoic;
+		TSet<FString> Seen;
+		for (const FWgpEntry& E : Entries)
+		{
+			if (!Seen.Contains(E.Machine) && Setup.Racers.Num() < 3 && E.BodyLength < 1.0)
+			{
+				Seen.Add(E.Machine);
+				Setup.Racers.AddDefaulted_GetRef().Entry = E;
+			}
+		}
+		StartRace(Setup);
+		if (!Race)
+		{
+			Quit(TEXT("race did not start"));
+			return;
+		}
+		Next();
+		break;
+	}
+	case 201:
+	case 203:
+	case 205:
+		if (Race && InStage > (AutoStage == 201 ? 5.0 : 1.5))
+		{
+			const FTransform T = Race->GetWatchCameraTransform();
+			const TCHAR* Shot = AutoStage == 201 ? TEXT("watch_follow") : AutoStage == 203 ? TEXT("watch_orbit") : TEXT("watch_free");
+			UE_LOG(LogWgp, Display, TEXT("autotest: %s free=%d cam=%s rot=%s"), Shot, Race->IsFreeCam() ? 1 : 0, *T.GetLocation().ToString(), *T.Rotator().ToString());
+			AutoShot(Shot);
+			Race->DebugPad = FWgpPad();
+			if (AutoStage == 201)
+			{
+				Race->DebugPad.CamX = 1.0;     // orbit for 1.5 s (~180 deg)
+				Race->DebugPad.Move.Y = -1.0;  // and zoom out
+			}
+			else if (AutoStage == 203)
+			{
+				Race->DebugPad.bCamMode = true;  // to free camera, then fly forward and up
+			}
+			Next();
+		}
+		break;
+	case 202:
+		Next();
+		break;
+	case 204:
+		if (Race && InStage > 0.2)
+		{
+			Race->DebugPad = FWgpPad();
+			Race->DebugPad.Move.Y = 1.0;
+			Race->DebugPad.Speed = 1.0;
+			Next();
+		}
+		break;
+	case 206:
+		if (InStage > 1.0)
+		{
+			Quit(TEXT("watch done"));
 		}
 		break;
 	case 100:

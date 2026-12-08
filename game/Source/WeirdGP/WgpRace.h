@@ -80,6 +80,8 @@ public:
 	TFunction<void()> OnDone;      // results are ready (or an error stopped the race)
 	TFunction<void()> OnAbort;     // a player pressed Esc / Start
 	bool bAutoPilot = false;       // P1 driven by a script (play.py dry_run), for -WgpAutoTest
+	FWgpPad DebugPad;              // extra watching-camera input, for -WgpAutoTest=watch
+	FTransform GetWatchCameraTransform() const;
 
 	const FWgpRaceSetup& GetSetup() const { return Setup; }
 	const TArray<FWgpRacer>& GetRacers() const { return Racers; }
@@ -128,6 +130,23 @@ private:
 	ACameraActor* FollowCamera = nullptr;  // watching (stoic); owned via Spawned
 	double FollowAzimuth = 0.0;
 	FWgpPad PrevGlobal;
+
+	// Watching camera (stoic), moved by the viewer. Follow: orbit / tilt / zoom around the
+	// followed machine, relative to its direction of travel. Free: fly anywhere.
+	void UpdateWatchInput(float DeltaSeconds, const FWgpPad& Pad);
+	void ResetWatchView();
+	bool bFreeCam = false;
+	double OrbitDeg = 0.0;    // added to the auto-swung azimuth
+	double TiltDeg = -30.0;   // camera elevation
+	double ZoomMul = 1.0;     // x the default distance
+	FVector FreePos = FVector::ZeroVector;  // Unreal units
+	double FreeYaw = 0.0, FreePitch = 0.0;  // Unreal degrees
+	bool bPrevCamMode = false, bPrevCamReset = false;
+
+public:
+	bool IsFreeCam() const { return bFreeCam; }
+
+private:
 	EWgpRacePhase Phase = EWgpRacePhase::Countdown;
 	FString Error;
 	bool bSimStarted = false;

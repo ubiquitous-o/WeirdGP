@@ -42,7 +42,7 @@
 | `-WgpPort=<n>` | サイドカーのポート（既定 8790） |
 | `-WgpNoLaunch` | サイドカーを自動で起動しない。手で `uv run --project ../lab python Sim/wgp_server.py` を立ててから使う |
 | `-WgpUv=<exe>` | uv の場所（PATH にないとき） |
-| `-WgpAutoTest=<run\|first>` | 自動テスト。タイトル → その機体で1人プレイ（play.py の `--dry-run` と同じ台本の運転）→ リザルト → 終了。スクショを `Saved/Screenshots/WgpAuto_{menu,race,results}.png`、結果を `Saved/Logs/WeirdGP.log`（`autotest:`）に出す。最長 600 秒。`-WgpAutoTest=menu` はレースをせず、パッド入力でタイトル → 機体選択を開いて一番下まで送り、`WgpAuto_{machines,machines_end}.png` を撮って終わる |
+| `-WgpAutoTest=<run\|first>` | 自動テスト。タイトル → その機体で1人プレイ（play.py の `--dry-run` と同じ台本の運転）→ リザルト → 終了。スクショを `Saved/Screenshots/WgpAuto_{menu,race,results}.png`、結果を `Saved/Logs/WeirdGP.log`（`autotest:`）に出す。最長 600 秒。`-WgpAutoTest=menu` はレースをせず、パッド入力でタイトル → 機体選択を開いて一番下まで送り、`WgpAuto_{machines,machines_end}.png` を撮って終わる。`-WgpAutoTest=watch` は NPC だけのストイックレースで観戦カメラを台本どおりに動かし（回り込み・ズーム → 自由カメラで前進・上昇）、`WgpAuto_watch_{follow,orbit,free}.png` を撮る |
 | `-WgpAutoNpc=<n>` | 自動テストの NPC 数 |
 
 ## メニュー
@@ -73,13 +73,26 @@
 | 速さ | 右トリガー | 押している間 0.9 |
 | 全開 | A | Shift |
 | カメラを回す | 右スティック | Q / E |
-| チェックポイントに戻る | Back | Enter |
+| コースに戻る | Back | Enter |
 | メニューへ | Start | Esc |
 
 - パッドが人数分あればパッド N が PN。足りなければ P1 がキーボード、P2 からパッド 0, 1, … の順
 - 機体の上の黄色の矢印が指令、水色が実際の速度（play.py と同じ。Development ビルドのみ）
-- コース外に 3 秒、転倒（上向きの軸が 78° 以上傾く）が 3 秒続くと、直前のチェックポイントに戻る。NPC は 6 秒進めなくても戻る
-- ストイックの観戦: LB / RB（Z / X）で追う機体を切り替え
+- コース外に 3 秒、転倒（上向きの軸が 78° 以上傾く）が 3 秒続くと、いる場所の横のコース中央に立て直して戻す（稼いだ進み具合より前には置かない）。NPC は 6 秒進めなくても戻る
+
+ストイックの観戦カメラ（どのパッドでも、キーボードでも動かせる）:
+
+| | ゲームパッド | キーボード |
+|---|---|---|
+| 追う機体を切り替え | LB / RB | Z / X |
+| 追従カメラ ⇔ 自由カメラ | Y | C |
+| 視点を戻す | 右スティック押し込み | V |
+| 追従: 回り込む / 上下の角度 | 右スティック 左右 / 上下 | A,D または ←→ / R,F |
+| 追従: 寄る・引く | 左スティック 上下 | W,S または ↑↓ |
+| 自由: 移動 | 左スティック | WASD |
+| 自由: 見回す | 右スティック | 矢印、右ドラッグ |
+| 自由: 上昇 / 下降 | RT / LT | E / Q |
+| 自由: 速く | A | Shift |
 
 メニューはマウス、キーボード（矢印 + Enter、Esc で戻る）、パッド（十字 + A、B で戻る）で操作できる。
 

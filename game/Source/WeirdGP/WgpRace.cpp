@@ -18,6 +18,7 @@ namespace
 	constexpr double CamTurnRate = 120.0;    // deg/s at full right stick (play.py CAM_TURN_RATE)
 	constexpr double CamDistanceBl = 9.0;    // play.py: viewer.cam.distance = 9 * bl
 	constexpr double CamElevation = -30.0;   // play.py: viewer.cam.elevation = -30
+	constexpr double FloorMarginBl = 40.0;   // floor reaches this far past the course (course units)
 	constexpr double LookaheadBl = 3.0;      // course.py NPC driver
 	constexpr double OffCourseRespawnS = 3.0;
 	constexpr double FallenRespawnS = 3.0;
@@ -277,7 +278,7 @@ void AWgpRace::BuildCourse()
 	{
 		TArray<FVector> V;
 		TArray<int32> T;
-		const double Ex = Oval.S / 2 + Oval.R + 12 * CourseBl, Ey = Oval.R + 12 * CourseBl;
+		const double Ex = Oval.S / 2 + Oval.R + FloorMarginBl * CourseBl, Ey = Oval.R + FloorMarginBl * CourseBl;
 		AddQuadUp(V, T, WgpCoords::Pos(-Ex, -Ey, 0), WgpCoords::Pos(Ex, -Ey, 0), WgpCoords::Pos(Ex, Ey, 0), WgpCoords::Pos(-Ex, Ey, 0));
 		UTexture2D* Checker = WgpMat::Checker(FColor(219, 214, 204), FColor(199, 194, 184));
 		AddSection(CourseMesh, 0, V, T, WgpMat::Make(this, FLinearColor::White, Checker, 0.8), 2 * CourseBl * WgpCoords::CmPerM);
@@ -681,18 +682,18 @@ void AWgpRace::UpdateCameras(float DeltaSeconds, double Alpha)
 		}
 	}
 
-	auto Place = [&](ACameraActor* Cam, const FWgpRacer& R, double Azimuth) {
+	auto Place = [&](ACameraActor* Cam, const FWgpRacer& R, double Azimuth, double Elevation = CamElevation, double Zoom = 1.0) {
 		if (!Cam || R.Cur.Num() == 0)
 		{
 			return;
 		}
 		const FVector Root = FMath::Lerp(R.Prev[0].GetLocation(), R.Cur[0].GetLocation(), Alpha);
 		const FVector LookAt(Root.X, Root.Y, 0.4 * R.BodyLength * WgpCoords::CmPerM);
-		const double Az = FMath::DegreesToRadians(Azimuth), El = FMath::DegreesToRadians(CamElevation);
+		const double Az = FMath::DegreesToRadians(Azimuth), El = FMath::DegreesToRadians(Elevation);
 		const FVector FwdM(FMath::Cos(El) * FMath::Cos(Az), FMath::Cos(El) * FMath::Sin(Az), FMath::Sin(El));
 		const FVector Fwd = WgpCoords::Dir(FwdM.X, FwdM.Y, FwdM.Z);
-		const double Dist = CamDistanceBl * R.BodyLength * WgpCoords::CmPerM;
-		Cam->SetActorLocationAndRotation(LookAt - Fwd * Dist, FRotator(CamElevation, WgpCoords::Yaw(Azimuth), 0.0));
+		const double Dist = Zoom * CamDistanceBl * R.BodyLength * WgpCoords::CmPerM;
+		Cam->SetActorLocationAndRotation(LookAt - Fwd * Dist, FRotator(Elevation, WgpCoords::Yaw(Azimuth), 0.0));
 	};
 
 	if (Setup.NumHumans > 0)
@@ -705,9 +706,17 @@ void AWgpRace::UpdateCameras(float DeltaSeconds, double Alpha)
 			}
 		}
 	}
+	else if (bFreeCam)
+	{
+		if (FollowCamera)
+		{
+			FollowCamera->SetActorLocationAndRotation(FreePos, FRotator(FreePitch, FreeYaw, 0.0));
+		}
+	}
 	else if (Racers.IsValidIndex(FollowIndex))
 	{
-		// Watching: the camera swings behind the machine's direction of travel.
+		// Watching: the camera swings behind the machine's direction of travel, plus the
+		// viewer's orbit / tilt / zoom.
 		FWgpRacer& R = Racers[FollowIndex];
 		if (R.Vel.Size() > 0.05 * R.SpeedMax)
 		{
@@ -715,7 +724,7 @@ void AWgpRace::UpdateCameras(float DeltaSeconds, double Alpha)
 			const double Diff = FMath::UnwindDegrees(Target - FollowAzimuth);
 			FollowAzimuth += Diff * FMath::Min(1.0, DeltaSeconds * 1.5);
 		}
-		Place(FollowCamera, R, FollowAzimuth);
+		Place(FollowCamera, R, FollowAzimuth + OrbitDeg, TiltDeg, ZoomMul);
 	}
 
 #if ENABLE_DRAW_DEBUG
@@ -742,6 +751,90 @@ void AWgpRace::UpdateCameras(float DeltaSeconds, double Alpha)
 #endif
 }
 
+FTransform AWgpRace::GetWatchCameraTransform() const
+{
+	return FollowCamera ? FollowCamera->GetActorTransform() : FTransform::Identity;
+}
+
+void AWgpRace::ResetWatchView()
+{
+	bFreeCam = false;
+	OrbitDeg = 0.0;
+	TiltDeg = CamElevation;
+	ZoomMul = 1.0;
+}
+
+void AWgpRace::UpdateWatchInput(float DeltaSeconds, const FWgpPad& Pad)
+{
+	const double Dt2 = FMath::Min(double(DeltaSeconds), 0.1);
+	APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
+	auto Key = [PC](const FKey& K) { return PC && PC->IsInputKeyDown(K) ? 1.0 : 0.0; };
+
+	// Keyboard. Follow: A/D or Left/Right orbit, W/S or Up/Down zoom, R/F tilt.
+	// Free: WASD move, arrows look, E/Q up/down, Shift fast. C: switch, V: reset.
+	const bool bMode = Pad.bCamMode || Key(EKeys::C) > 0.0;
+	const bool bReset = Pad.bCamReset || Key(EKeys::V) > 0.0;
+	if (bReset && !bPrevCamReset)
+	{
+		ResetWatchView();
+	}
+	else if (bMode && !bPrevCamMode)
+	{
+		bFreeCam = !bFreeCam;
+		if (bFreeCam && FollowCamera)
+		{
+			// Start flying from where the follow camera is.
+			FreePos = FollowCamera->GetActorLocation();
+			const FRotator Rot = FollowCamera->GetActorRotation();
+			FreeYaw = Rot.Yaw;
+			FreePitch = Rot.Pitch;
+		}
+	}
+	bPrevCamMode = bMode;
+	bPrevCamReset = bReset;
+
+	if (bFreeCam)
+	{
+		const FVector2D KeyMove(Key(EKeys::D) - Key(EKeys::A), Key(EKeys::W) - Key(EKeys::S));
+		const FVector2D Move = Pad.Move + KeyMove;
+		const double LookX = Pad.CamX + Key(EKeys::Right) - Key(EKeys::Left);
+		const double LookY = Pad.CamY + Key(EKeys::Up) - Key(EKeys::Down);
+		const double Lift = Pad.Speed - Pad.LeftTrigger + Key(EKeys::E) - Key(EKeys::Q);
+		const bool bFast = Pad.bBoost || Key(EKeys::LeftShift) > 0.0 || Key(EKeys::RightShift) > 0.0;
+
+		FreeYaw += LookX * 90.0 * Dt2;
+		FreePitch = FMath::Clamp(FreePitch + LookY * 70.0 * Dt2, -89.0, 89.0);
+		if (PC && PC->IsInputKeyDown(EKeys::RightMouseButton))  // right-drag: mouse look
+		{
+			float MX = 0.f, MY = 0.f;
+			PC->GetInputMouseDelta(MX, MY);
+			FreeYaw += MX * 1.0;
+			FreePitch = FMath::Clamp(FreePitch + MY * 1.0, -89.0, 89.0);
+		}
+		// Speed scales with the course: about 1/12 lap per second, x3 when fast.
+		const double Speed = FMath::Max(Oval.Length / 12.0, 0.5) * WgpCoords::CmPerM * (bFast ? 3.0 : 1.0);
+		const double YawR = FMath::DegreesToRadians(FreeYaw);
+		const FVector Fwd(FMath::Cos(YawR), FMath::Sin(YawR), 0.0), Right(-FMath::Sin(YawR), FMath::Cos(YawR), 0.0);
+		const FVector2D M = Move.GetSafeNormal() * FMath::Min(1.0, Move.Size());
+		FreePos += (Fwd * M.Y + Right * M.X + FVector::UpVector * FMath::Clamp(Lift, -1.0, 1.0)) * Speed * Dt2;
+		// Stay above the floor and well inside it, so its edge never comes into view.
+		const double Cm = WgpCoords::CmPerM;
+		const double Ex = (Oval.S / 2 + Oval.R + 0.4 * FloorMarginBl * CourseBl) * Cm, Ey = (Oval.R + 0.4 * FloorMarginBl * CourseBl) * Cm;
+		FreePos.X = FMath::Clamp(FreePos.X, -Ex, Ex);
+		FreePos.Y = FMath::Clamp(FreePos.Y, -Ey, Ey);
+		FreePos.Z = FMath::Clamp(FreePos.Z, 2.0, 0.5 * FloorMarginBl * CourseBl * Cm);
+	}
+	else
+	{
+		const double Orbit = Pad.CamX + Key(EKeys::D) - Key(EKeys::A) + Key(EKeys::Right) - Key(EKeys::Left);
+		const double Tilt = Pad.CamY + Key(EKeys::R) - Key(EKeys::F);
+		const double Zoom = Pad.Move.Y + Key(EKeys::W) - Key(EKeys::S) + Key(EKeys::Up) - Key(EKeys::Down);
+		OrbitDeg = FMath::UnwindDegrees(OrbitDeg + FMath::Clamp(Orbit, -1.0, 1.0) * 120.0 * Dt2);
+		TiltDeg = FMath::Clamp(TiltDeg - FMath::Clamp(Tilt, -1.0, 1.0) * 60.0 * Dt2, -85.0, -2.0);
+		ZoomMul = FMath::Clamp(ZoomMul * FMath::Exp(-FMath::Clamp(Zoom, -1.0, 1.0) * 0.8 * Dt2), 0.25, 4.0);
+	}
+}
+
 void AWgpRace::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -761,20 +854,29 @@ void AWgpRace::Tick(float DeltaSeconds)
 	}
 	if (Setup.NumHumans == 0)
 	{
-		Global.Merge(FWgpInput::ReadKeyboard(UGameplayStatics::GetPlayerController(this, 0)));
-		FWgpPad P0;
-		if (Input.ReadPad(0, P0))
+		FWgpPad Pads;  // any pad can move the watching camera; keys are read in UpdateWatchInput
+		for (int32 I = 0; I < 4; ++I)
 		{
-			Global.Merge(P0);
+			FWgpPad One;
+			if (Input.ReadPad(I, One))
+			{
+				Pads.Merge(One);
+			}
 		}
+		Pads.Merge(DebugPad);
+		Global.Merge(Pads);
+		Global.Merge(FWgpInput::ReadKeyboard(UGameplayStatics::GetPlayerController(this, 0)));
 		if (Global.bNext && !PrevGlobal.bNext)
 		{
 			FollowIndex = (FollowIndex + 1) % Racers.Num();
+			bFreeCam = false;
 		}
 		if (Global.bPrev && !PrevGlobal.bPrev)
 		{
 			FollowIndex = (FollowIndex + Racers.Num() - 1) % Racers.Num();
+			bFreeCam = false;
 		}
+		UpdateWatchInput(DeltaSeconds, Pads);
 	}
 	const bool bMenu = Global.bMenu && !PrevGlobal.bMenu;
 	PrevGlobal = Global;
