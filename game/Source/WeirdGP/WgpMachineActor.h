@@ -1,0 +1,37 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "WgpMachineActor.generated.h"
+
+class FJsonValue;
+class UTexture2D;
+
+/**
+ * What a machine looks like. One scene component per MuJoCo body; its transform is set from
+ * the body pose (xpos, xquat) every frame. Meshes come from lab/machines/<name>.glb, or, when
+ * there is none, from the collision geoms in body.json drawn with engine shapes.
+ */
+UCLASS()
+class WEIRDGP_API AWgpMachineActor : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	AWgpMachineActor();
+
+	/** Bodies in MuJoCo order (body 1..nbody-1); Geoms[i] = body.json geoms of body i. */
+	void Build(const TArray<FString>& BodyNames, const TArray<TArray<TSharedPtr<FJsonValue>>>& Geoms, const FString& GlbPath, FString& OutWarning);
+
+	/** World poses (Unreal units) per body. */
+	void SetPoses(const TArray<FTransform>& Poses);
+
+private:
+	void BuildFromGeoms(int32 Body, const TArray<TSharedPtr<FJsonValue>>& Geoms);
+
+	UPROPERTY()
+	TArray<TObjectPtr<USceneComponent>> Frames;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UTexture2D>> Textures;
+};
