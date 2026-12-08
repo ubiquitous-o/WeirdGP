@@ -36,7 +36,7 @@ def train(name: str, iters: int, n_envs: int, horizon: int, seed: int, curriculu
     out = RUNS / (run or name)
     out.mkdir(parents=True, exist_ok=True)
     log =(out / "log.csv").open("w")
-    log.write("iter,steps,seconds,level,reward,track,along_ratio,std,kl\n")
+    log.write("iter,steps,seconds,level,reward,track,along_ratio,full_speed,std,kl\n")
 
     obs = env.observe() if gpu else torch.from_numpy(env.observe())
     buf_obs = torch.zeros(horizon, n_envs, env.spec.obs_dim, device=dev)
@@ -50,7 +50,7 @@ def train(name: str, iters: int, n_envs: int, horizon: int, seed: int, curriculu
 
     for it in range(iters):
         env.level = min(1.0, it / max(1.0, curriculum_frac * iters))
-        tracks, ratios, raw_rewards = [], [], []
+        tracks, ratios, fulls, raw_rewards = [], [], [], []
         for t in range(horizon):
             with torch.no_grad():
                 dist = ac.dist(obs)
@@ -67,6 +67,7 @@ def train(name: str, iters: int, n_envs: int, horizon: int, seed: int, curriculu
                 buf_done[t] = done.float()
                 tracks.append(info["track"].mean())
                 ratios.append(info["along_ratio"])
+                fulls.append(info["full_speed"])
                 n_bad += info["n_bad"]
                 continue
             next_obs, rew, done, info = env.step(act.numpy())
@@ -81,12 +82,14 @@ def train(name: str, iters: int, n_envs: int, horizon: int, seed: int, curriculu
             obs = torch.from_numpy(next_obs)
             tracks.append(float(info["track"].mean()))
             ratios.append(float(info["along_ratio"]))
+            fulls.append(float(info["full_speed"]))
             n_bad += info["n_bad"]
 
         if gpu:  # one host sync per iteration instead of one per step
             raw_rewards = torch.stack(raw_rewards).cpu().tolist()
             tracks = torch.stack(tracks).cpu().tolist()
             ratios = torch.stack(ratios).cpu().tolist()
+            fulls = torch.stack(fulls).cpu().tolist()
         with torch.no_grad():
             last_val = ac.value(obs)
         adv = torch.zeros(horizon, n_envs, device=dev)
@@ -109,14 +112,15 @@ def train(name: str, iters: int, n_envs: int, horizon: int, seed: int, curriculu
 
         steps = (it + 1) * horizon * n_envs
         row = (it, steps, time.time() - t0, env.level, float(np.mean(raw_rewards)),
-               float(np.mean(tracks)), float(np.mean(ratios)), stats["std"], stats["kl"])
+               float(np.mean(tracks)), float(np.mean(ratios)), float(np.mean(fulls)),
+               stats["std"], stats["kl"])
         log.write(",".join(f"{v:.5g}" for v in row) + "\n")
         log.flush()
         if it % 20 == 0 or it == iters - 1:
             print(f"it {it:4d}  steps {steps/1e6:6.1f}M  {row[2]:6.0f}s  level {env.level:.2f}  "
-                  f"rew {row[4]:.3f}  track {row[5]:.3f}  along {row[6]:.2f}  std {row[7]:.2f}",
+                  f"rew {row[4]:.3f}  track {row[5]:.3f}  along {row[6]:.2f}  full {row[7]:.2f}  std {row[8]:.2f}",
                   flush=True)
-        if it % 50 == 0 or it == iters - 1:
+        if it % 10 == 0 or it == iters - 1:  # often, so wgp.watch can follow along
             meta = {"machine": name, "obs_schema": OBS_SCHEMA, "iters": it + 1, "steps": steps}
             ac.export(str(out / "policy.npz"), meta)
             torch.save(ac.state_dict(), out / "ckpt.pt")

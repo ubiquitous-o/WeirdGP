@@ -16,7 +16,8 @@ import torch
 import warp as wp
 
 from .body import DECIMATION
-from .env import DT, EMA_TAU, MachineSpec
+from .env import (BAD_PENALTY, CRUISE_RANGE, DT, EMA_TAU, FULL_THRESHOLD, P_FULL, P_STOP, MachineSpec,
+                  flat_out_reward)
 
 
 def quat_rotate_inv(q: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
@@ -115,8 +116,11 @@ class GpuVecEnv:
 
     def _resample(self, mask: torch.Tensor, jump: bool = True) -> None:
         n, g, dev = self.n, self.gen, self.dev
-        speed = self._u(0.3, 1.0, n) * self.spec.speed_max
-        speed = torch.where(torch.rand(n, generator=g, device=dev) < 0.1, 0.0, speed)
+        vmax = self.spec.speed_max
+        speed = self._u(*CRUISE_RANGE, n) * vmax
+        u = torch.rand(n, generator=g, device=dev)
+        speed = torch.where(u < P_STOP, 0.0, speed)
+        speed = torch.where((u >= P_STOP) & (u < P_STOP + P_FULL), vmax, speed)  # flat out
         self.cmd_speed.copy_(torch.where(mask, speed, self.cmd_speed))
         omega = self._u(-1.0, 1.0, n) * self.yaw_rate_max * self.level
         self.cmd_omega.copy_(torch.where(mask, omega, self.cmd_omega))
@@ -182,14 +186,18 @@ class GpuVecEnv:
         v_step = (self.qpos[:, 0:2] - xy_before) / DT
         self.v_ema += (DT / EMA_TAU) * (v_step - self.v_ema)
         vmax = spec.speed_max
-        err = self.v_ema - cmd
-        track = torch.exp(-(err**2).sum(1) / (0.4 * vmax) ** 2)
         speed = self.cmd_speed
         direction = cmd / speed.clamp_min(1e-6)[:, None]
         along = (v_step * direction).sum(1)
+        err2 = ((self.v_ema - cmd) ** 2).sum(1)
         progress = torch.minimum(along, speed) / vmax
+        full = speed > FULL_THRESHOLD * vmax
+        f_err2, f_progress = flat_out_reward(self.v_ema, v_step, direction, speed, vmax)
+        err2 = torch.where(full, f_err2, err2)
+        progress = torch.where(full, f_progress, progress)
+        track = torch.exp(-err2 / (0.4 * vmax) ** 2)
         rate = ((action - self.prev_action) ** 2).sum(1)
-        reward = torch.where(bad, 0.0, track + progress - 0.005 * rate)
+        reward = torch.where(bad, -BAD_PENALTY, track + progress - 0.005 * rate)
 
         self.prev_action.copy_(action)
         self.steps += 1
@@ -204,6 +212,7 @@ class GpuVecEnv:
             "timeout": timeout,
             "track": track,
             "along_ratio": (along * moving).sum() / (speed * moving).sum().clamp_min(1e-6),
+            "full_speed": (along * full).sum() / full.sum().clamp_min(1) / vmax,
             "n_bad": bad.sum(),
             "final_obs": self.observe(),
         }

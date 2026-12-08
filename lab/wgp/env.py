@@ -14,9 +14,32 @@ from mujoco import rollout
 
 from .body import DECIMATION, TIMESTEP, build_mjcf, joints_of
 
-OBS_SCHEMA = 1
+OBS_SCHEMA = 2  # 2: a command of speed_max means "flat out" (see CRUISE_RANGE below)
 DT = TIMESTEP * DECIMATION  # control period, 0.02 s
 EMA_TAU = 0.4  # s; velocity is judged on this time scale, so lurching gaits are fine
+
+# Commands. Normal commands ask for a speed in CRUISE_RANGE x speed_max and are tracked
+# (faster is not better). A command of exactly speed_max is "flat out": go as fast as the
+# body allows in that direction, with no upper limit. The game maps a fully pressed
+# trigger to flat out; bench.py measures how fast that actually is.
+CRUISE_RANGE = (0.3, 0.9)
+P_STOP = 0.1
+P_FULL = 0.3
+FULL_THRESHOLD = 0.95  # |command| above this x speed_max counts as flat out (float32-safe)
+BAD_PENALTY = 10.0  # reward when the physics diverges; flat-out progress is uncapped, so
+#                    without this a policy can learn to "run" on numerical blow-ups
+
+
+def flat_out_reward(v_ema, v_step, direction, speed, vmax):
+    """Shared by the CPU and GPU backends (numpy or torch arrays). Returns the tracking
+    and progress terms for flat-out commands: only lateral drift and being slower than
+    speed_max are penalised, and progress along the command is not capped."""
+    along_ema = (v_ema * direction).sum(-1)
+    lateral = v_ema - along_ema[..., None] * direction
+    under = (along_ema - speed).clip(max=0.0)
+    err2 = (lateral**2).sum(-1) + under**2
+    progress = (v_step * direction).sum(-1) / vmax
+    return err2, progress
 
 
 def quat_rotate_inv(q: np.ndarray, v: np.ndarray) -> np.ndarray:
@@ -148,8 +171,11 @@ class VecEnv:
         if k == 0:
             return
         rng = self.rng
-        speed = rng.uniform(0.3, 1.0, k) * self.spec.speed_max
-        speed[rng.random(k) < 0.1] = 0.0
+        vmax = self.spec.speed_max
+        speed = rng.uniform(*CRUISE_RANGE, k) * vmax
+        u = rng.random(k)
+        speed[u < P_STOP] = 0.0
+        speed[(u >= P_STOP) & (u < P_STOP + P_FULL)] = vmax  # flat out
         self.cmd_speed[idx] = speed
         self.cmd_omega[idx] = rng.uniform(-1, 1, k) * self.yaw_rate_max * self.level
         if jump:  # sometimes the driver asks for a sharp change of direction
@@ -180,15 +206,19 @@ class VecEnv:
         v_step = (self.qpos[:, 0:2] - xy_before) / DT
         self.v_ema += (DT / EMA_TAU) * (v_step - self.v_ema)
         vmax = spec.speed_max
-        err = self.v_ema - cmd
-        track = np.exp(-(err**2).sum(axis=1) / (0.4 * vmax) ** 2)
         speed = self.cmd_speed
         direction = cmd / np.maximum(speed, 1e-6)[:, None]
         along = (v_step * direction).sum(axis=1)
+        err2 = ((self.v_ema - cmd) ** 2).sum(axis=1)
         progress = np.minimum(along, speed) / vmax
+        full = speed > FULL_THRESHOLD * vmax
+        f_err2, f_progress = flat_out_reward(self.v_ema, v_step, direction, speed, vmax)
+        err2 = np.where(full, f_err2, err2)
+        progress = np.where(full, f_progress, progress)
+        track = np.exp(-err2 / (0.4 * vmax) ** 2)
         rate = ((action - self.prev_action) ** 2).sum(axis=1)
         reward = track + progress - 0.005 * rate
-        reward[bad] = 0.0
+        reward[bad] = -BAD_PENALTY  # blowing up the physics must never pay
 
         self.prev_action[:] = action
         self.steps += 1
@@ -202,6 +232,7 @@ class VecEnv:
             "timeout": timeout,
             "track": track,
             "along_ratio": along[speed > 0].mean() / max(speed[speed > 0].mean(), 1e-6),
+            "full_speed": along[full].mean() / vmax if full.any() else 0.0,
             "n_bad": int(bad.sum()),
         }
         if timeout.any():  # the trainer bootstraps from the last real observation
