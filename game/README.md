@@ -44,6 +44,8 @@
 | `-WgpUv=<exe>` | uv の場所（PATH にないとき） |
 | `-WgpAutoTest=<run\|first>` | 自動テスト。タイトル → その機体で1人プレイ（play.py の `--dry-run` と同じ台本の運転）→ リザルト → 終了。スクショを `Saved/Screenshots/WgpAuto_{menu,race,results}.png`、結果を `Saved/Logs/WeirdGP.log`（`autotest:`）に出す。最長 600 秒。`-WgpAutoTest=menu` はレースをせず、パッド入力でタイトル → 機体選択を開いて一番下まで送り、`WgpAuto_{machines,machines_end}.png` を撮って終わる。`-WgpAutoTest=watch` は NPC だけのストイックレースで観戦カメラを台本どおりに動かし（回り込み・ズーム → 自由カメラで前進・上昇）、`WgpAuto_watch_{follow,orbit,free}.png` を撮る |
 | `-WgpAutoNpc=<n>` | 自動テストの NPC 数 |
+| `-WgpAutoStraight` | 自動テストを直線コースで走らせる |
+| `-WgpAutoWatch=<名前,…>` | `watch` で走らせる run（日付なしの名前なら、その名前のいちばん新しいもの）。例: `"-WgpAutoWatch=drive_ph_laptop,drive_ph_ladder"`（PowerShell ではカンマがあるので引用符で囲む） |
 
 ## メニュー
 
@@ -54,12 +56,16 @@
 | ガレージ | `lab/wgp/garage.py` を起動してブラウザで http://127.0.0.1:8765 を開く（既に起動していれば開くだけ） |
 | ストイックモード | 学習したままの動きと速さ（補助推進なし、操作なし）で NPC が走らせるのを観戦する。最大 4 台 |
 
+コースは機体選択（とストイックの選択画面）の「コース: 楕円 / 直線」で切り替える。直線はスタートからゴールまで一直線（長さは楕円の 1 周と同じ式）、1 本走って終わり。関節が 1 つの機体（ラップトップ・ホッチキス・脚立）は前後にしか進めず自力で曲がれないので、直線向け。スタートとコースに戻すときの向きは、サイドカーが lab の `Runner.spawn_yaw` で「その機体が実際に進める向き」をコースの進行方向に合わせる。
+
 機体の一覧は、メニューを開くたびに `lab/runs/*/policy.npz` から作り直す。学習中の機体も方策が書き出された時点で出る。出す条件:
 
 - 方策の meta の `machine` が `lab/machines/<machine>.json` にある
 - 観測スキーマが今のもの（2）で、重みの入力の大きさが機体と合う
-- 初期の箱の機体（`stapler`, `laptop`, `desk_lamp`）は出さない
-- meta の `mode` が `arcade` ならアーケード、無いか `stoic` ならストイックに並ぶ
+- 初期の箱の機体（`stapler`, `laptop`, `desk_lamp`）と、`_` で始まるフォルダ（試運転）は出さない
+- meta の `mode` が `arcade` ならアーケード、無いか `stoic` ならストイックに並ぶ（`drive_` / `move_` はアシストなしなのでストイック側）
+
+run のフォルダ名は `YYYYMMDD_HHMM_<名前>`（lab の train.py が付ける）。画面には先頭の日時と、残りの名前から決めた種類を出す: `ph_*` 本番 / `exp_` 実験 / `free_` 試し・姿勢自由 / `swing_` `mass_` `wide_` 試し・浮いた部品だけ押す / `move_` アシストなし・姿勢自由 / `drive_` アシストなし・前進＋旋回。
 
 見た目は `lab/machines/<machine>.glb`（ガレージで作ったもの。パーツごとのノードを MuJoCo の body の姿勢で動かす）。glb が無い機体は body.json の当たり判定の箱で描く。
 
@@ -103,7 +109,7 @@
 | `Sim/wgp_server.py` | サイドカー。`lab/wgp` の `Runner`（numpy 方策、逐次 mj_step、ガード、補助推進力）をそのまま使う。TCP 1 行 1 JSON |
 | `Source/WeirdGP/WgpSimSubsystem.*` | サイドカーとガレージのプロセス起動、TCP 通信 |
 | `Source/WeirdGP/WgpRace.*` | レース: 50 Hz で step を頼み、指令（play.py の式）、NPC（course.py の pure pursuit）、ラップ・チェックポイント、リスポーン、カメラ |
-| `Source/WeirdGP/WgpOval.*` | 楕円コース（`lab/wgp/course.py` の `Oval` と同じ式） |
+| `Source/WeirdGP/WgpOval.*` | コース。楕円（`lab/wgp/course.py` の `Oval` と同じ式）と直線 |
 | `Source/WeirdGP/WgpGlb.*`, `WgpMachineActor.*` | glb の読み込みと機体の表示 |
 | `Source/WeirdGP/WgpInput.*` | XInput（パッド N = プレイヤー N）とキーボード |
 | `Source/WeirdGP/SWgpMenu.*` | メニュー（Slate、アセットなし） |

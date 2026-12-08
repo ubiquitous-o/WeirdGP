@@ -33,6 +33,17 @@ FWgpEntry FWgpEntry::FromJson(const TSharedPtr<FJsonObject>& J)
 	J->TryGetNumberField(TEXT("joints"), E.Joints);
 	J->TryGetNumberField(TEXT("iters"), E.Iters);
 	J->TryGetNumberField(TEXT("mtime"), E.Mtime);
+	double Stamp = 0.0;
+	if (J->TryGetNumberField(TEXT("stamp"), Stamp) && Stamp > 0.0)
+	{
+		E.Mtime = Stamp;  // the folder's YYYYMMDD_HHMM_ is when the run started; sort and show by it
+	}
+	if (!J->TryGetStringField(TEXT("base"), E.Base))
+	{
+		E.Base = E.Run;
+	}
+	J->TryGetStringField(TEXT("command"), E.Command);
+	J->TryGetStringField(TEXT("assist"), E.Assist);
 	J->TryGetBoolField(TEXT("free_pose"), E.bFreePose);
 	J->TryGetBoolField(TEXT("assist_ff"), E.bAssistFF);
 	return E;

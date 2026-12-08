@@ -66,6 +66,9 @@ private:
 	 *  only finds widgets on screen, so rows scrolled out of view need explicit links. */
 	TArray<TPair<TSharedRef<SWidget>, bool>> Order;  // (button, in footer)
 	bool bBuildingFooter = false;
+	/** A button that rebuilds its own screen keeps the focus (index into Order). */
+	int32 PendingFocus = INDEX_NONE;
+	EScreen PendingScreen = EScreen::Title;
 	TSharedPtr<FActiveTimerHandle> Timer;
 	EScreen Screen = EScreen::Title;
 
@@ -74,6 +77,8 @@ private:
 	int32 NumPlayers = 1;
 	int32 Picking = 0;
 	int32 NumNpcs = 2;
+	bool bStraight = false;  // course: oval laps or a straight to a goal
+	TSharedRef<SWidget> MakeCourseButton(TFunction<void()> Refresh);
 	TArray<FWgpEntry> Picked;
 	TArray<FWgpEntry> Entries;
 	TArray<FString> StoicPicked;

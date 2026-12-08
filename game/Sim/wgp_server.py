@@ -27,8 +27,10 @@ import argparse
 import json
 import math
 import os
+import re
 import socket
 import sys
+import time
 import traceback
 from pathlib import Path
 
@@ -47,6 +49,17 @@ from wgp.ppo import NumpyPolicy  # noqa: E402
 RUNS = LAB / "runs"
 # The first box-built machines are not offered in the game (the user does not want them).
 HIDDEN = {"stapler", "laptop", "desk_lamp"}
+# train.py names run folders YYYYMMDD_HHMM_<name> (lab/wgp/runs.py); older ones have no stamp.
+STAMP = re.compile(r"^(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})_")
+
+
+def run_name(folder: str) -> tuple[str, float | None]:
+    """(name without the stamp, stamp as local unix time or None)."""
+    m = STAMP.match(folder)
+    if not m:
+        return folder, None
+    y, mo, d, h, mi = (int(g) for g in m.groups())
+    return folder[m.end():], time.mktime((y, mo, d, h, mi, 0, 0, 0, -1))
 
 
 def list_entries() -> list[dict]:
@@ -55,6 +68,8 @@ def list_entries() -> list[dict]:
     written by a training run that fail to load are skipped and show up next time."""
     out = []
     for pol in sorted(RUNS.glob("*/policy.npz")):
+        if pol.parent.name.startswith("_"):  # scratch / smoke-test runs
+            continue
         try:
             meta = policy_meta(str(pol))
             name = meta.get("machine")
@@ -69,8 +84,13 @@ def list_entries() -> list[dict]:
                 if z["w0"].shape[1] != 12 + 3 * len(joints_of(body)):
                     continue
             glb = MACHINES_DIR / f"{name}.glb"
+            base, stamp = run_name(pol.parent.name)
             out.append({
                 "run": pol.parent.name,
+                "base": base,
+                "stamp": stamp,
+                "command": meta.get("command", "velocity"),
+                "assist": meta.get("assist", ""),
                 "machine": name,
                 "mode": mode,
                 "speed_max": float(section["speed_max"]),
@@ -89,8 +109,11 @@ def list_entries() -> list[dict]:
     return out
 
 
-def place(r: Runner, x: float, y: float, yaw: float) -> None:
-    """Same as wgp.play.Session.respawn: reset, put the root at (x, y), facing yaw."""
+def place(r: Runner, x: float, y: float, course_yaw: float) -> None:
+    """Same as wgp.play.Session.respawn: reset, put the root at (x, y). course_yaw is the
+    course direction there; Runner.spawn_yaw turns it into the root yaw that points the
+    way the machine can actually go (a one-hinge machine only pushes one way)."""
+    yaw = r.spawn_yaw(course_yaw) if hasattr(r, "spawn_yaw") else course_yaw
     d = r.data
     mujoco.mj_resetData(r.model, d)
     d.qpos[0:2] = [x, y]

@@ -36,23 +36,39 @@ struct FWgpEntry
 	double BodyLength = 0.0;
 	int32 Joints = 0;
 	int32 Iters = 0;
-	double Mtime = 0.0;  // policy.npz write time, unix seconds
+	double Mtime = 0.0;  // when the run was made (folder stamp, else policy.npz write time), unix seconds
 	bool bFreePose = false;
 	bool bAssistFF = false;
+	FString Base;     // run folder name without the YYYYMMDD_HHMM_ stamp
+	FString Command;  // policy meta "command": "drive" (forward + turn) or velocity
+	FString Assist;   // policy meta "assist", e.g. "swing"
 
 	bool IsArcade() const { return Mode == TEXT("arcade"); }
-	/** Which kind of run this is, from the lab's naming (runs/<machine> = main, exp_ / free_ = trials). */
+	/** Which kind of run this is, from the lab's naming of Base (lab session, 2026-12-09). */
 	FString Kind() const
 	{
-		if (Run.StartsWith(TEXT("free_")) || bFreePose)
+		const FString& B = Base.IsEmpty() ? Run : Base;
+		if (B.StartsWith(TEXT("drive_")) || Command == TEXT("drive"))
+		{
+			return TEXT("アシストなし・前進＋旋回");
+		}
+		if (B.StartsWith(TEXT("move_")))
+		{
+			return TEXT("アシストなし・姿勢自由");
+		}
+		if (B.StartsWith(TEXT("swing_")) || B.StartsWith(TEXT("mass_")) || B.StartsWith(TEXT("wide_")) || Assist == TEXT("swing"))
+		{
+			return TEXT("試し・浮いた部品だけ押す");
+		}
+		if (B.StartsWith(TEXT("free_")) || bFreePose)
 		{
 			return TEXT("試し・姿勢自由");
 		}
-		if (Run.StartsWith(TEXT("exp_")))
+		if (B.StartsWith(TEXT("exp_")))
 		{
 			return TEXT("実験");
 		}
-		return Run == Machine ? TEXT("本番") : TEXT("その他");
+		return B.StartsWith(TEXT("ph_")) || B == Machine ? TEXT("本番") : TEXT("その他");
 	}
 	static FWgpEntry FromJson(const TSharedPtr<FJsonObject>& J);
 };
@@ -69,6 +85,7 @@ struct FWgpRaceSetup
 	EWgpMode Mode = EWgpMode::ArcadeSingle;
 	TArray<FWgpRacerSetup> Racers;
 	int32 NumHumans = 0;
+	bool bStraight = false;  // straight to a goal instead of laps on the oval
 };
 
 /**

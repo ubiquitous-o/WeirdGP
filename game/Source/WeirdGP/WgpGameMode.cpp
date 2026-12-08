@@ -116,16 +116,35 @@ void AWgpGameMode::AutoStep()
 			Quit(TEXT("list failed"));
 			return;
 		}
-		Entries.RemoveAll([](const FWgpEntry& E) { return !E.IsArcade(); });
 		FWgpRaceSetup Setup;
 		Setup.Mode = EWgpMode::Stoic;
-		TSet<FString> Seen;
-		for (const FWgpEntry& E : Entries)
+		Setup.bStraight = FParse::Param(FCommandLine::Get(), TEXT("WgpAutoStraight"));
+		FString Names;
+		if (FParse::Value(FCommandLine::Get(), TEXT("WgpAutoWatch="), Names, false))
 		{
-			if (!Seen.Contains(E.Machine) && Setup.Racers.Num() < 3 && E.BodyLength < 1.0)
+			// Runs by name (without the date stamp: the newest of that name).
+			Entries.Sort([](const FWgpEntry& A, const FWgpEntry& B) { return A.Mtime > B.Mtime; });
+			TArray<FString> Want;
+			Names.ParseIntoArray(Want, TEXT(","));
+			for (const FString& W : Want)
 			{
-				Seen.Add(E.Machine);
-				Setup.Racers.AddDefaulted_GetRef().Entry = E;
+				if (const FWgpEntry* E = Entries.FindByPredicate([&W](const FWgpEntry& X) { return X.Run == W || X.Base == W; }))
+				{
+					Setup.Racers.AddDefaulted_GetRef().Entry = *E;
+				}
+			}
+		}
+		else
+		{
+			Entries.RemoveAll([](const FWgpEntry& E) { return !E.IsArcade(); });
+			TSet<FString> Seen;
+			for (const FWgpEntry& E : Entries)
+			{
+				if (!Seen.Contains(E.Machine) && Setup.Racers.Num() < 3 && E.BodyLength < 1.0)
+				{
+					Seen.Add(E.Machine);
+					Setup.Racers.AddDefaulted_GetRef().Entry = E;
+				}
 			}
 		}
 		StartRace(Setup);
@@ -174,6 +193,14 @@ void AWgpGameMode::AutoStep()
 	case 206:
 		if (InStage > 1.0)
 		{
+			if (Race)
+			{
+				UE_LOG(LogWgp, Display, TEXT("autotest: course %s length=%.2f m, race time %.1f s"), Race->GetOval().bStraight ? TEXT("straight") : TEXT("oval"), Race->GetOval().Length, Race->GetRaceTime());
+				for (const FWgpRacer& R : Race->GetRacers())
+				{
+					UE_LOG(LogWgp, Display, TEXT("autotest: racer %s (%s) progress=%.2f m dev=%.2f up=%.2f respawns=%d"), *R.Name, *R.Setup.Entry.Base, R.Progress, R.Dev, R.Up, R.Respawns);
+				}
+			}
 			Quit(TEXT("watch done"));
 		}
 		break;
@@ -230,7 +257,9 @@ void AWgpGameMode::AutoStep()
 		{
 			UE_LOG(LogWgp, Display, TEXT("autotest: entry %s (%s) v=%.2f bl=%.3f glb=%s"), *E.Run, *E.Machine, E.SpeedMax, E.BodyLength, E.Glb.IsEmpty() ? TEXT("no") : TEXT("yes"));
 		}
-		const FWgpEntry* Pick = AutoRun == TEXT("first") && Entries.Num() > 0 ? &Entries[0] : Entries.FindByPredicate([this](const FWgpEntry& E) { return E.Run == AutoRun; });
+		// By folder name, or by name without the date stamp (then the newest of that name).
+		Entries.Sort([](const FWgpEntry& A, const FWgpEntry& B) { return A.Mtime > B.Mtime; });
+		const FWgpEntry* Pick = AutoRun == TEXT("first") && Entries.Num() > 0 ? &Entries[0] : Entries.FindByPredicate([this](const FWgpEntry& E) { return E.Run == AutoRun || E.Base == AutoRun; });
 		if (!Pick)
 		{
 			Quit(TEXT("run not found"));
@@ -239,6 +268,7 @@ void AWgpGameMode::AutoStep()
 		FWgpRaceSetup Setup;
 		Setup.Mode = EWgpMode::ArcadeSingle;
 		Setup.NumHumans = 1;
+		Setup.bStraight = FParse::Param(FCommandLine::Get(), TEXT("WgpAutoStraight"));
 		FWgpRacerSetup& P = Setup.Racers.AddDefaulted_GetRef();
 		P.Entry = *Pick;
 		P.bHuman = true;

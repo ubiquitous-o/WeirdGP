@@ -89,10 +89,17 @@ TSharedRef<SWidget> SWgpMenu::MakeText(const FString& S, int32 Size, FLinearColo
 TSharedRef<SWidget> SWgpMenu::MakeButton(const FText& Label, TFunction<void()> OnClick, bool bEnabled)
 {
 	TSharedPtr<SButton> Btn;
+	const int32 MyIndex = Order.Num();
 	SAssignNew(Btn, SButton)
 		.IsEnabled(bEnabled)
 		.ContentPadding(FMargin(18.f, 10.f))
-		.OnClicked_Lambda([OnClick]() { OnClick(); return FReply::Handled(); })
+		.OnClicked_Lambda([this, OnClick, MyIndex]() {
+			PendingFocus = MyIndex;
+			PendingScreen = Screen;
+			OnClick();
+			PendingFocus = INDEX_NONE;
+			return FReply::Handled();
+		})
 		[
 			SNew(STextBlock)
 			.Text(Label)
@@ -174,6 +181,11 @@ void SWgpMenu::SetScreen(EScreen S, const FString& Title, TSharedRef<SWidget> Bo
 			Nav(F)->SetNavigationExplicit(EUINavigation::Up, List.Last());
 		}
 	}
+	if (PendingFocus != INDEX_NONE && PendingScreen == S && Order.IsValidIndex(PendingFocus) && Order[PendingFocus].Key->IsEnabled())
+	{
+		FirstFocus = Order[PendingFocus].Key;
+	}
+	PendingFocus = INDEX_NONE;
 	Order.Reset();
 	bBuildingFooter = false;
 
@@ -410,7 +422,7 @@ void SWgpMenu::ShowMachines()
 
 	TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
 	Box->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[MakeText(
-		TEXT("機体ごとに、学習した方策（lab/runs の run）を新しい順に並べています。日時は policy.npz を書き出した時刻、★最新 はその機体でいちばん新しいもの。")
+		TEXT("機体ごとに、学習した方策（lab/runs の run）を新しい順に並べています。日時は学習を始めた時刻（フォルダ名の先頭）、★最新 はその機体でいちばん新しいもの。")
 		TEXT("NPC には各機体の最新を使います。"), 14, Dim)];
 	if (Entries.Num() == 0)
 	{
@@ -446,7 +458,7 @@ void SWgpMenu::ShowMachines()
 		const FDateTime When = FDateTime::FromUnixTimestamp(int64(E.Mtime)) + ToLocal;
 		const bool bLatest = E.Mtime >= Newest[E.Machine];
 		const FString Label = FString::Printf(TEXT("%s    %s    学習 %d 回    %s%s"),
-			*When.ToString(TEXT("%m/%d %H:%M")), *E.Kind(), E.Iters, *E.Run, bLatest ? TEXT("    ★最新") : TEXT(""));
+			*When.ToString(TEXT("%m/%d %H:%M")), *E.Kind(), E.Iters, *E.Base, bLatest ? TEXT("    ★最新") : TEXT(""));
 		Box->AddSlot().AutoHeight().Padding(24, 0, 0, 0)[MakeButton(FText::FromString(Label), [this, E]() {
 			Picked.Add(E);
 			if (Picked.Num() < NumPlayers)
@@ -465,7 +477,8 @@ void SWgpMenu::ShowMachines()
 	bBuildingFooter = true;
 	if (Picking == 0)
 	{
-		Footer->AddSlot().AutoWidth().Padding(0, 0, 8, 0)[MakeButton(FText::FromString(FString::Printf(TEXT("NPC: %d 台（押して変更）"), NumNpcs)), [this]() {
+		Footer->AddSlot().AutoWidth().Padding(0, 0, 8, 0)[MakeCourseButton([this]() { ShowMachines(); })];
+		Footer->AddSlot().AutoWidth().Padding(0, 0, 8, 0)[MakeButton(FText::FromString(FString::Printf(TEXT("NPC: %d 台"), NumNpcs)), [this]() {
 			NumNpcs = (NumNpcs + 1) % 4;
 			ShowMachines();
 		})];
@@ -477,10 +490,19 @@ void SWgpMenu::ShowMachines()
 	SetScreen(EScreen::Machines, Title, Box, Footer);
 }
 
+TSharedRef<SWidget> SWgpMenu::MakeCourseButton(TFunction<void()> Refresh)
+{
+	return MakeButton(FText::FromString(bStraight ? TEXT("コース: 直線") : TEXT("コース: 楕円")), [this, Refresh]() {
+		bStraight = !bStraight;
+		Refresh();
+	});
+}
+
 void SWgpMenu::StartArcade()
 {
 	FWgpRaceSetup Setup;
 	Setup.Mode = Mode;
+	Setup.bStraight = bStraight;
 	Setup.NumHumans = Picked.Num();
 	for (int32 I = 0; I < Picked.Num(); ++I)
 	{
@@ -524,8 +546,9 @@ void SWgpMenu::ShowStoic()
 	for (const FWgpEntry& E : Entries)
 	{
 		const bool bOn = StoicPicked.Contains(E.Run);
-		const FString Label = FString::Printf(TEXT("%s  %s    関節 %d · speed_max %.2f m/s · 学習 %d 回 · %s"),
-			bOn ? TEXT("[x]") : TEXT("[ ]"), *E.Machine, E.Joints, E.SpeedMax, E.Iters, *E.Run);
+		const FDateTime When = FDateTime::FromUnixTimestamp(int64(E.Mtime)) + (FDateTime::Now() - FDateTime::UtcNow());
+		const FString Label = FString::Printf(TEXT("%s  %s    %s · %s · 関節 %d · speed_max %.2f m/s · 学習 %d 回 · %s"),
+			bOn ? TEXT("[x]") : TEXT("[ ]"), *E.Machine, *When.ToString(TEXT("%m/%d %H:%M")), *E.Kind(), E.Joints, E.SpeedMax, E.Iters, *E.Base);
 		Box->AddSlot().AutoHeight()[MakeButton(FText::FromString(Label), [this, E]() {
 			if (StoicPicked.Contains(E.Run))
 			{
@@ -541,6 +564,7 @@ void SWgpMenu::ShowStoic()
 	Box->AddSlot().AutoHeight().Padding(0, 12, 0, 0)[MakeButton(FText::FromString(TEXT("観戦スタート")), [this]() {
 		FWgpRaceSetup Setup;
 		Setup.Mode = EWgpMode::Stoic;
+		Setup.bStraight = bStraight;
 		for (const FWgpEntry& E : Entries)
 		{
 			if (StoicPicked.Contains(E.Run))
@@ -553,6 +577,7 @@ void SWgpMenu::ShowStoic()
 			GameMode->StartRace(Setup);
 		}
 	}, StoicPicked.Num() > 0)];
+	Box->AddSlot().AutoHeight()[MakeCourseButton([this]() { ShowStoic(); })];
 	Box->AddSlot().AutoHeight()[MakeButton(FText::FromString(TEXT("一覧を更新")), [this]() { ShowStoic(); })];
 	Box->AddSlot().AutoHeight()[MakeButton(FText::FromString(TEXT("戻る")), [this]() { ShowTitle(); })];
 	SetScreen(EScreen::Stoic, TEXT("ストイックモード"), Box);

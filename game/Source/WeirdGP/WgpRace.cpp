@@ -105,9 +105,18 @@ bool AWgpRace::Begin(const FWgpRaceSetup& InSetup, FString& OutError)
 	}
 	const double HalfWidth = 2.0 * MaxBl;
 	const double TargetLength = TargetLapS * FMath::Max(MinRef, 0.05);
-	const double Radius = FMath::Max(TargetLength / (4.0 + 2.0 * UE_DOUBLE_PI), 1.5 * HalfWidth);
-	Oval.Init(Radius, 2.0 * Radius, HalfWidth);
-	CourseBl = FMath::Max(Radius / 8.0, MaxBl);  // course.py's unit: grid spacing, floor checker
+	if (Setup.bStraight)
+	{
+		// Straight: one run of the same length as an oval lap, start to goal.
+		Oval.InitStraight(FMath::Max(TargetLength, 10.0 * MaxBl), HalfWidth);
+		CourseBl = FMath::Max(Oval.Length / 80.0, MaxBl);
+	}
+	else
+	{
+		const double Radius = FMath::Max(TargetLength / (4.0 + 2.0 * UE_DOUBLE_PI), 1.5 * HalfWidth);
+		Oval.Init(Radius, 2.0 * Radius, HalfWidth);
+		CourseBl = FMath::Max(Radius / 8.0, MaxBl);  // course.py's unit: grid spacing, floor checker
+	}
 
 	// Start grid: behind the line at s = 0, two abreast.
 	const FVector2D Start = Oval.Point(0.0);
@@ -209,7 +218,7 @@ bool AWgpRace::Begin(const FWgpRaceSetup& InSetup, FString& OutError)
 	}
 
 	const double LapS = Oval.Length / FMath::Max(MinRefSpeed, 1e-3);
-	TotalLaps = FMath::Clamp(FMath::RoundToInt(TargetRaceS / LapS), 1, 3);
+	TotalLaps = Setup.bStraight ? 1 : FMath::Clamp(FMath::RoundToInt(TargetRaceS / LapS), 1, 3);
 
 	// Cameras: one per human (split screen), or one for watching (stoic).
 	const int32 NumViews = FMath::Max(1, Setup.NumHumans);
@@ -258,10 +267,14 @@ void AWgpRace::BuildCourse()
 	const double W = Oval.HalfWidth;
 	const double LineW = W * 0.08;  // course.py markers: radius half_width * 0.04
 
+	// The oval's ribbon is one lap; the straight's runs from behind the grid to past the goal.
+	const double RibbonFrom = Oval.bStraight ? -(1.0 + 2.5 * FMath::DivideAndRoundUp(Racers.Num(), 2)) * CourseBl : 0.0;
+	const double RibbonTo = Oval.bStraight ? L + 4.0 * CourseBl : L;
 	auto Ribbon = [&](double A, double B, double Z, TArray<FVector>& V, TArray<int32>& T) {
-		for (int32 I = 0; I < Segs; ++I)
+		const int32 N = Oval.bStraight ? 1 : Segs;
+		for (int32 I = 0; I < N; ++I)
 		{
-			const double S0 = I * L / Segs, S1 = (I + 1) * L / Segs;
+			const double S0 = RibbonFrom + I * (RibbonTo - RibbonFrom) / N, S1 = RibbonFrom + (I + 1) * (RibbonTo - RibbonFrom) / N;
 			const FVector2D C0 = Oval.Point(S0), C1 = Oval.Point(S1);
 			const FVector2D T0 = Oval.Tangent(S0), T1 = Oval.Tangent(S1);
 			const FVector2D N0(-T0.Y, T0.X), N1(-T1.Y, T1.X);
@@ -278,7 +291,7 @@ void AWgpRace::BuildCourse()
 	{
 		TArray<FVector> V;
 		TArray<int32> T;
-		const double Ex = Oval.S / 2 + Oval.R + FloorMarginBl * CourseBl, Ey = Oval.R + FloorMarginBl * CourseBl;
+		const double Ex = Oval.Extent().X + FloorMarginBl * CourseBl, Ey = Oval.Extent().Y + FloorMarginBl * CourseBl;
 		AddQuadUp(V, T, WgpCoords::Pos(-Ex, -Ey, 0), WgpCoords::Pos(Ex, -Ey, 0), WgpCoords::Pos(Ex, Ey, 0), WgpCoords::Pos(-Ex, Ey, 0));
 		UTexture2D* Checker = WgpMat::Checker(FColor(219, 214, 204), FColor(199, 194, 184));
 		AddSection(CourseMesh, 0, V, T, WgpMat::Make(this, FLinearColor::White, Checker, 0.8), 2 * CourseBl * WgpCoords::CmPerM);
@@ -306,6 +319,10 @@ void AWgpRace::BuildCourse()
 		TArray<FVector> V;
 		TArray<int32> T;
 		Across(0.0, LineW * 2, Z0 * 2, V, T);
+		if (Oval.bStraight)
+		{
+			Across(L, LineW * 4, Z0 * 2, V, T);  // goal
+		}
 		AddSection(CourseMesh, 4, V, T, WgpMat::Make(this, FLinearColor(0.95f, 0.95f, 0.95f)));
 	}
 	{
@@ -715,15 +732,10 @@ void AWgpRace::UpdateCameras(float DeltaSeconds, double Alpha)
 	}
 	else if (Racers.IsValidIndex(FollowIndex))
 	{
-		// Watching: the camera swings behind the machine's direction of travel, plus the
-		// viewer's orbit / tilt / zoom.
-		FWgpRacer& R = Racers[FollowIndex];
-		if (R.Vel.Size() > 0.05 * R.SpeedMax)
-		{
-			const double Target = FMath::RadiansToDegrees(FMath::Atan2(R.Vel.Y, R.Vel.X));
-			const double Diff = FMath::UnwindDegrees(Target - FollowAzimuth);
-			FollowAzimuth += Diff * FMath::Min(1.0, DeltaSeconds * 1.5);
-		}
+		// Watching: the camera keeps its direction (the course's start direction plus the
+		// viewer's orbit) and only follows the machine's position; it does not swing with
+		// the machine's motion. Tilt / zoom from the viewer.
+		const FWgpRacer& R = Racers[FollowIndex];
 		Place(FollowCamera, R, FollowAzimuth + OrbitDeg, TiltDeg, ZoomMul);
 	}
 
@@ -819,7 +831,7 @@ void AWgpRace::UpdateWatchInput(float DeltaSeconds, const FWgpPad& Pad)
 		FreePos += (Fwd * M.Y + Right * M.X + FVector::UpVector * FMath::Clamp(Lift, -1.0, 1.0)) * Speed * Dt2;
 		// Stay above the floor and well inside it, so its edge never comes into view.
 		const double Cm = WgpCoords::CmPerM;
-		const double Ex = (Oval.S / 2 + Oval.R + 0.4 * FloorMarginBl * CourseBl) * Cm, Ey = (Oval.R + 0.4 * FloorMarginBl * CourseBl) * Cm;
+		const double Ex = (Oval.Extent().X + 0.4 * FloorMarginBl * CourseBl) * Cm, Ey = (Oval.Extent().Y + 0.4 * FloorMarginBl * CourseBl) * Cm;
 		FreePos.X = FMath::Clamp(FreePos.X, -Ex, Ex);
 		FreePos.Y = FMath::Clamp(FreePos.Y, -Ey, Ey);
 		FreePos.Z = FMath::Clamp(FreePos.Z, 2.0, 0.5 * FloorMarginBl * CourseBl * Cm);

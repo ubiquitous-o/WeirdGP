@@ -7,6 +7,7 @@ void FWgpOval::Init(double BodyLength)
 
 void FWgpOval::Init(double InR, double InS, double InHalfWidth)
 {
+	bStraight = false;
 	R = InR;
 	S = InS;
 	HalfWidth = InHalfWidth;
@@ -19,8 +20,22 @@ void FWgpOval::Init(double InR, double InS, double InHalfWidth)
 	}
 }
 
+void FWgpOval::InitStraight(double InLength, double InHalfWidth)
+{
+	bStraight = true;
+	R = 0.0;
+	S = InLength;
+	HalfWidth = InHalfWidth;
+	Length = InLength;
+	Pts.Reset();
+}
+
 FVector2D FWgpOval::Point(double Arc) const
 {
+	if (bStraight)
+	{
+		return FVector2D(-S / 2 + Arc, 0.0);
+	}
 	double A = FMath::Fmod(Arc, Length);
 	if (A < 0.0)
 	{
@@ -48,11 +63,21 @@ FVector2D FWgpOval::Point(double Arc) const
 
 FVector2D FWgpOval::Tangent(double Arc) const
 {
+	if (bStraight)
+	{
+		return FVector2D(1.0, 0.0);
+	}
 	return (Point(Arc + 0.01) - Point(Arc)).GetSafeNormal();
 }
 
 void FWgpOval::Nearest(const FVector2D& P, double& OutArc, double& OutDist) const
 {
+	if (bStraight)
+	{
+		OutArc = P.X + S / 2;
+		OutDist = FMath::Abs(P.Y);
+		return;
+	}
 	int32 Best = 0;
 	double BestD2 = TNumericLimits<double>::Max();
 	for (int32 I = 0; I < Pts.Num(); ++I)
@@ -70,6 +95,10 @@ void FWgpOval::Nearest(const FVector2D& P, double& OutArc, double& OutDist) cons
 
 bool FWgpOval::InCorner(double Arc) const
 {
+	if (bStraight)
+	{
+		return false;
+	}
 	double A = FMath::Fmod(Arc, Length);
 	if (A < 0.0)
 	{
@@ -81,6 +110,10 @@ bool FWgpOval::InCorner(double Arc) const
 
 double FWgpOval::WrapDelta(double D) const
 {
+	if (bStraight)
+	{
+		return D;
+	}
 	double W = FMath::Fmod(D + Length / 2, Length);
 	if (W < 0.0)
 	{
