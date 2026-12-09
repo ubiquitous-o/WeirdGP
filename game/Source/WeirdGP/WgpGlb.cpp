@@ -451,6 +451,14 @@ TSharedPtr<FWgpGlbAsset> WgpGlbCache::Get(const FString& Path, const TArray<FStr
 			return *Found;
 		}
 	}
+	// The image decoder must be loaded before any texture decodes (DecodePixels fails without
+	// it). GetAsync does this; a race built without the machine select first (the title's
+	// attract run) comes here directly, and its machines lost their textures. (On a pool
+	// thread GetAsync has done it already.)
+	if (IsInGameThread())
+	{
+		WgpMat::PrepareDecode();
+	}
 	const double T0 = FPlatformTime::Seconds();
 	TSharedPtr<FWgpGlbAsset> A = MakeShared<FWgpGlbAsset>();
 	A->Path = Path;

@@ -39,6 +39,12 @@ public:
 	AWgpShowroom* OpenShowroom(const TArray<FWgpEntry>& Machines, FString& OutError);
 	void CloseShowroom();
 	AWgpShowroom* GetShowroom() const { return Showroom; }
+	/** The title's attract run: one machine lapping the circuit behind the menu, the race
+	 *  camera following it. False if it could not start. */
+	bool StartDemo(const FWgpEntry& Machine);
+	void EndDemo();
+	/** The attract run is up and has been running a moment (its first frames are settled). */
+	bool IsDemoShowing() const;
 	/** For -WgpAutoTest: the menu widget. */
 	TSharedPtr<SWgpMenu> GetMenu() const { return Menu; }
 
@@ -96,6 +102,7 @@ private:
 	int32 AutoStage = 0;
 	double AutoStageTime = 0.0;
 	int32 AutoSub = 0;  // step within an autotest stage
+	int32 AutoTourDone = -1;  // -WgpAutoTrackTour: last road close-up taken
 	double AutoMark = 0.0;  // stage time of a sub-step
 	FTimerHandle AutoTimer;
 };

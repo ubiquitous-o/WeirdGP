@@ -83,6 +83,9 @@ public:
 	/** Machines whose mesh is on stage so far (of GetSlots().Num()). */
 	int32 GetLoaded() const;
 	bool IsFocusLoaded() const;
+	/** Where the focused machine sits on screen, as fractions from the left / top (the select
+	 *  screen: 0.45, 0.40; the title puts its featured machine to the right). */
+	void SetFraming(double InScreenX, double InScreenY, double InScale = 1.0) { ScreenX = InScreenX; ScreenY = InScreenY; FrameScale = InScale; }
 
 private:
 	bool StepSim();
@@ -124,4 +127,6 @@ private:
 	double CamDist = 300.0;
 	double CamElev = 20.0;
 	bool bCamInit = false;
+	double ScreenX = 0.45, ScreenY = 0.40;
+	double FrameScale = 1.0;  // size on screen relative to the select screen's framing
 };

@@ -12,6 +12,11 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
+#include "Widgets/SLeafWidget.h"
+#include "Rendering/DrawElements.h"
+#include "Styling/SlateBrush.h"
+#include "Fonts/FontMeasure.h"
+#include "Framework/Application/SlateApplication.h"
 
 namespace
 {
@@ -25,6 +30,126 @@ namespace
 		const float C = FMath::Cos(A), S = FMath::Sin(A);
 		return FSlateRenderTransform(FMatrix2x2(Scale * C, Scale * S, Scale * (Shear * C - S), Scale * (Shear * S + C)), FVector2f(Move));
 	}
+
+	/**
+	 * The minimap: the course from above (MuJoCo x right, y up), every machine a dot with its
+	 * place in it, players in their colours (P1 red, P2 blue, P3 yellow, P4 green), NPCs
+	 * white, the machine the camera follows ringed.
+	 */
+	class SWgpMinimap : public SLeafWidget
+	{
+	public:
+		SLATE_BEGIN_ARGS(SWgpMinimap) {}
+			SLATE_ARGUMENT(TWeakObjectPtr<AWgpRace>, Race)
+		SLATE_END_ARGS()
+
+		void Construct(const FArguments& InArgs) { Race = InArgs._Race; }
+		virtual FVector2D ComputeDesiredSize(float) const override { return FVector2D(320.0, 250.0); }
+
+		virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSlateRect& Clip, FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle& Style, bool bParentEnabled) const override
+		{
+			const AWgpRace* X = Race.Get();
+			if (!X)
+			{
+				return Layer;
+			}
+			const FWgpOval& O = X->GetOval();
+			const FVector2D Size = G.GetLocalSize();
+			static const FSlateBrush* Solid = FCoreStyle::Get().GetBrush("WhiteBrush");
+			static const FSlateRoundedBoxBrush Panel(FLinearColor::White, 14.f);
+			// A round brush per diameter (the corner radius must not pass half the size).
+			auto Round = [](float D) -> const FSlateBrush* {
+				static TMap<int32, TUniquePtr<FSlateRoundedBoxBrush>> Brushes;
+				const int32 K = FMath::RoundToInt(D);
+				TUniquePtr<FSlateRoundedBoxBrush>& B = Brushes.FindOrAdd(K);
+				if (!B)
+				{
+					B = MakeUnique<FSlateRoundedBoxBrush>(FLinearColor::White, K * 0.5f);
+				}
+				return B.Get();
+			};
+
+			// Panel: dark glass with a red bar on top.
+			FSlateDrawElement::MakeBox(Out, Layer, G.ToPaintGeometry(), &Panel, ESlateDrawEffect::None, FLinearColor(0.f, 0.f, 0.f, 0.55f));
+			FSlateDrawElement::MakeBox(Out, Layer + 1, G.ToPaintGeometry(FVector2f(Size.X - 28.f, 5.f), FSlateLayoutTransform(FVector2f(14.f, 0.f))), Solid, ESlateDrawEffect::None, Red);
+
+			// Fit the course into the panel, keeping its shape.
+			const double Pad = 26.0;
+			const double Len = O.Length;
+			const double S0 = 0.0, S1 = Len;
+			FVector2D Lo(TNumericLimits<double>::Max()), Hi(-TNumericLimits<double>::Max());
+			const int32 N = O.bStraight ? 2 : 240;
+			TArray<FVector2D> Pts;
+			for (int32 I = 0; I <= N; ++I)
+			{
+				const FVector2D P = O.Point(S0 + (S1 - S0) * I / N);
+				Pts.Add(P);
+				Lo = FVector2D::Min(Lo, P);
+				Hi = FVector2D::Max(Hi, P);
+			}
+			const FVector2D Span = FVector2D::Max(Hi - Lo, FVector2D(1e-6));
+			const double Scale = FMath::Min((Size.X - 2 * Pad) / Span.X, (Size.Y - 2 * Pad) / Span.Y);
+			const FVector2D Mid = (Lo + Hi) / 2;
+			auto ToLocal = [&](const FVector2D& P) {
+				return FVector2f(float(Size.X / 2 + (P.X - Mid.X) * Scale), float(Size.Y / 2 + 3.0 - (P.Y - Mid.Y) * Scale));
+			};
+			TArray<FVector2f> Line;
+			for (const FVector2D& P : Pts)
+			{
+				Line.Add(ToLocal(P));
+			}
+			const float Thick = FMath::Clamp(float(2.0 * O.HalfWidth * Scale), 4.f, 12.f);
+			FSlateDrawElement::MakeLines(Out, Layer + 1, G.ToPaintGeometry(), Line, ESlateDrawEffect::None, FLinearColor(0.f, 0.f, 0.f, 0.8f), true, Thick + 4.f);
+			FSlateDrawElement::MakeLines(Out, Layer + 2, G.ToPaintGeometry(), Line, ESlateDrawEffect::None, FLinearColor(0.85f, 0.85f, 0.88f, 0.95f), true, Thick);
+			// Start line (and the goal on the straight): a red tick across the track.
+			auto Tick = [&](double S) {
+				const FVector2D T = O.Tangent(S), Nn(-T.Y, T.X);
+				const double H = FMath::Max(O.HalfWidth * 1.6, (Thick + 6.0) / Scale / 2);
+				TArray<FVector2f> L = {ToLocal(O.Point(S) - Nn * H), ToLocal(O.Point(S) + Nn * H)};
+				FSlateDrawElement::MakeLines(Out, Layer + 3, G.ToPaintGeometry(), L, ESlateDrawEffect::None, Red, true, 4.f);
+			};
+			Tick(0.0);
+			if (O.bStraight)
+			{
+				Tick(Len);
+			}
+
+			// Machines: last place drawn first so the leader is on top.
+			static const FLinearColor PlayerColors[] = {FLinearColor(0.95f, 0.08f, 0.1f), FLinearColor(0.1f, 0.4f, 1.f), FLinearColor(1.f, 0.82f, 0.05f), FLinearColor(0.1f, 0.8f, 0.3f)};
+			const TArray<FWgpRacer>& Racers = X->GetRacers();
+			TArray<int32> Order;
+			for (int32 I = 0; I < Racers.Num(); ++I)
+			{
+				Order.Add(I);
+			}
+			Order.Sort([X](int32 A, int32 B) { return X->RankOf(A) > X->RankOf(B); });
+			const FSlateFontInfo Font = WgpFont::Style("Bold", 14);
+			const TSharedRef<FSlateFontMeasure> Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+			for (int32 I : Order)
+			{
+				const FWgpRacer& R = Racers[I];
+				const bool bHuman = R.Setup.bHuman;
+				const FLinearColor C = bHuman ? PlayerColors[FMath::Clamp(R.Setup.PlayerIndex, 0, 3)] : FLinearColor(0.95f, 0.95f, 0.95f);
+				const bool bFollow = X->GetSetup().NumHumans == 0 && !X->IsFreeCam() && I == X->GetFollowIndex();
+				const float D = bHuman || bFollow ? 26.f : 22.f;
+				const FVector2f P = ToLocal(R.Pos);
+				if (bFollow)
+				{
+					FSlateDrawElement::MakeBox(Out, Layer + 4, G.ToPaintGeometry(FVector2f(D + 8.f, D + 8.f), FSlateLayoutTransform(P - FVector2f((D + 8.f) / 2))), Round(D + 8.f), ESlateDrawEffect::None, Red);
+				}
+				FSlateDrawElement::MakeBox(Out, Layer + 4, G.ToPaintGeometry(FVector2f(D + 3.f, D + 3.f), FSlateLayoutTransform(P - FVector2f((D + 3.f) / 2))), Round(D + 3.f), ESlateDrawEffect::None, FLinearColor::Black);
+				FSlateDrawElement::MakeBox(Out, Layer + 4, G.ToPaintGeometry(FVector2f(D, D), FSlateLayoutTransform(P - FVector2f(D / 2))), Round(D), ESlateDrawEffect::None, C);
+				const FString Num = FString::FromInt(X->RankOf(I));
+				const FVector2D Ts = Measure->Measure(Num, Font);
+				const FLinearColor Ink = bHuman && R.Setup.PlayerIndex != 2 ? FLinearColor::White : FLinearColor::Black;
+				FSlateDrawElement::MakeText(Out, Layer + 5, G.ToPaintGeometry(FVector2f(Ts), FSlateLayoutTransform(P - FVector2f(Ts) / 2 + FVector2f(0.f, 0.5f))), Num, Font, ESlateDrawEffect::None, Ink);
+			}
+			return Layer + 5;
+		}
+
+	private:
+		TWeakObjectPtr<AWgpRace> Race;
+	};
 
 	float EaseOut(double T)
 	{
@@ -108,6 +233,12 @@ void SWgpRaceOverlay::Construct(const FArguments& InArgs)
 	[
 		SNew(SOverlay)
 		.Visibility(EVisibility::HitTestInvisible)
+		// Minimap, bottom right, from the countdown to the finish (not in the intro).
+		+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(FMargin(0.f, 0.f, 40.f, 40.f))
+		[
+			SNew(SWgpMinimap).Race(Race)
+			.Visibility_Lambda([R]() { const AWgpRace* X = R(); return X && !X->IsIntro() && X->GetPhase() != EWgpRacePhase::Done ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
+		]
 		// GO: a quick white flash.
 		+ SOverlay::Slot()
 		[

@@ -118,7 +118,7 @@ inline FWgpDisplayName WgpDisplayName(const FString& Machine)
 		{TEXT("ph_wrench"), {TEXT("WRENCH"), TEXT("モンキーレンチ"), TEXT("関節締めの名工")}},
 		{TEXT("ph_pliers"), {TEXT("PLIERS"), TEXT("ペンチ"), TEXT("噛みつき魔")}},
 		{TEXT("ph_tgpliers"), {TEXT("GROOVE PLIERS"), TEXT("プライヤー"), TEXT("万能アゴの喧嘩屋")}},
-		{TEXT("sf_ender3"), {TEXT("ENDER-3"), TEXT("3Dプリンター"), TEXT("一層ずつ這い上がる男")}},
+		{TEXT("sf_ender3"), {TEXT("3D PRINTER"), TEXT("3Dプリンター"), TEXT("一層ずつ這い上がる男")}},
 		{TEXT("sf_form3"), {TEXT("FORM 3"), TEXT("光造形プリンター"), TEXT("紫外線の申し子")}},
 		{TEXT("sf_scissors"), {TEXT("SCISSORS"), TEXT("ハサミ"), TEXT("ハサミ固めの切り裂き魔")}},
 		{TEXT("sf_turntable"), {TEXT("TURNTABLE"), TEXT("ターンテーブル"), TEXT("回転地獄のDJ")}},
@@ -150,6 +150,8 @@ struct FWgpRaceSetup
 	TArray<FWgpRacerSetup> Racers;
 	int32 NumHumans = 0;
 	bool bStraight = false;  // straight to a goal instead of laps on the oval
+	bool bCircuit = false;   // laps of the winding circuit instead of the oval
+	bool bDemo = false;      // the title's attract run: no intro, countdown or HUD, never finishes
 };
 
 /**

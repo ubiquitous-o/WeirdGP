@@ -114,6 +114,8 @@ public:
 private:
 	void BuildCourse();
 	void BuildLighting();
+	/** The title's attract run: the showroom's black and red stage instead of the course. */
+	void BuildDemoStage();
 	bool StepOnce();
 	FVector2D HumanCommand(FWgpRacer& R, const FWgpPad& Pad);
 	FVector2D NpcCommand(const FWgpRacer& R) const;
@@ -163,6 +165,14 @@ private:
 	int32 TotalLaps = 3;
 	int32 FollowIndex = 0;
 	ACameraActor* FollowCamera = nullptr;  // watching (stoic); owned via Spawned
+	double DemoTime = 0.0;                 // the title's attract run: camera clock
+	FVector2D DemoDir = FVector2D::ZeroVector;  // its machine's smoothed heading (MuJoCo)
+	FVector DemoPos = FVector::ZeroVector;      // and position (Unreal), the camera's target
+	FVector DemoVel = FVector::ZeroVector;      // its smoothed velocity (Unreal cm/s)
+	FVector DemoRawPrev = FVector::ZeroVector;  // last raw position
+	int32 CutFrames = 3;  // first frames: tell the camera a cut happened (exposure starts afresh)
+	class USpotLightComponent* DemoSpot = nullptr;   // over the machine
+	class UPointLightComponent* DemoBack = nullptr;  // red, behind it
 	double FollowAzimuth = 0.0;
 	FVector2D FollowVel = FVector2D::ZeroVector;  // followed machine's velocity, smoothed (m/s)
 	FWgpPad PrevGlobal;

@@ -11,6 +11,7 @@
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Kismet/GameplayStatics.h"
 #include "Components/AudioComponent.h"
 #include "Misc/CommandLine.h"
@@ -20,10 +21,18 @@
 #include "Components/PostProcessComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/SpotLightComponent.h"
+#include "Components/DirectionalLightComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Misc/FileHelper.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/Paths.h"
 #include "Engine/StaticMesh.h"
+
+// The scenery round the track (grandstands, sponsor boards, tyre stacks, floodlight towers) is
+// built at real size, whatever the machines: only the track itself (width, length, its lines,
+// kerbs, barriers and gate) scales with them. Sizes are in units of SceneU metres, so a tier of
+// the stand rises 0.45 m and a floodlight tower stands 7 m.
+static constexpr double SceneU = 2.25;
 
 namespace
 {
@@ -74,6 +83,36 @@ namespace
 		PM->SetMaterial(Index, Mat);
 	}
 
+	/** A PNG under Content/ (e.g. Textures/billboards.png), decoded once and kept, or null. */
+	UTexture2D* LoadContentTexture(const TCHAR* Rel)
+	{
+		static TMap<FString, UTexture2D*> Cache;
+		if (UTexture2D** Found = Cache.Find(Rel))
+		{
+			return *Found;
+		}
+		UTexture2D* Tex = nullptr;
+		TArray<uint8> Bytes;
+		const FString Png = FPaths::ProjectContentDir() / Rel;
+		TArray<TArray<FColor>> Mips;
+		FIntPoint Size;
+		WgpMat::PrepareDecode();
+		if (FFileHelper::LoadFileToArray(Bytes, *Png) && WgpMat::DecodePixels(Bytes, 2048, Mips, Size))
+		{
+			Tex = WgpMat::MakeTextureMips(Mips, Size);
+			if (Tex)
+			{
+				Tex->AddToRoot();
+			}
+		}
+		else
+		{
+			UE_LOG(LogWgp, Warning, TEXT("race: %s is missing"), *Png);
+		}
+		Cache.Add(Rel, Tex);
+		return Tex;
+	}
+
 	FVector2D ReadVec2(const TArray<TSharedPtr<FJsonValue>>& A)
 	{
 		return A.Num() >= 2 ? FVector2D(A[0]->AsNumber(), A[1]->AsNumber()) : FVector2D::ZeroVector;
@@ -87,6 +126,9 @@ AWgpRace::AWgpRace()
 	CourseMesh = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("Course"));
 	CourseMesh->SetupAttachment(RootComponent);
 	CourseMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	// The barrier walls (part of this mesh) under the floodlights threw long straight shadow edges
+	// along the road that read as seams in the asphalt: the course casts none.
+	CourseMesh->SetCastShadow(false);
 }
 
 bool AWgpRace::Begin(const FWgpRaceSetup& InSetup, FString& OutError)
@@ -116,8 +158,10 @@ bool AWgpRace::Begin(const FWgpRaceSetup& InSetup, FString& OutError)
 		MaxBl = FMath::Max(MaxBl, RS.Entry.BodyLength);
 		MinRef = FMath::Min(MinRef, RS.Entry.SpeedMax * (RS.Entry.IsArcade() ? 0.75 : 0.6));
 	}
-	// Wide enough for the whole field abreast on the start line.
-	const double HalfWidth = FMath::Max(2.0 * MaxBl, 0.75 * Setup.Racers.Num() * MaxBl);
+	// Everything is real size: the track is a fixed 2.4 m wide road whatever the machines, so a
+	// lighter looks as small on it as it is. Only a field too big to line up abreast on it (desks,
+	// cabinets) gets a wider road.
+	const double HalfWidth = FMath::Max(1.2, 0.75 * Setup.Racers.Num() * MaxBl);
 	const double TargetLength = TargetLapS * FMath::Max(MinRef, 0.05);
 	if (Setup.bStraight)
 	{
@@ -126,6 +170,14 @@ bool AWgpRace::Begin(const FWgpRaceSetup& InSetup, FString& OutError)
 		const double Lap = FMath::Max(TargetLength, 10.0 * MaxBl);
 		Oval.InitStraight(StraightLaps * Lap, HalfWidth);
 		CourseBl = FMath::Max(Lap / 80.0, MaxBl);
+	}
+	else if (Setup.bCircuit)
+	{
+		// The circuit is about 150 units a lap and runs 2 laps: as long a race as 3 oval laps.
+		// Its corners and spacing are laid out for a half width of up to 3 units.
+		const double Unit = FMath::Max(TargetLength / 100.0, HalfWidth / 3.0);
+		Oval.InitCircuit(Unit, HalfWidth);
+		CourseBl = FMath::Max(Unit, MaxBl);
 	}
 	else
 	{
@@ -234,7 +286,7 @@ bool AWgpRace::Begin(const FWgpRaceSetup& InSetup, FString& OutError)
 	}
 
 	const double LapS = Oval.Length / FMath::Max(MinRefSpeed, 1e-3);
-	TotalLaps = Setup.bStraight ? 1 : 3;  // the oval: always 3 laps
+	TotalLaps = Setup.bDemo ? 1000000 : Setup.bStraight ? 1 : Setup.bCircuit ? 2 : 3;  // the oval: 3 laps, the circuit 2
 	(void)LapS;
 
 	// Cameras: one per human (split screen), or one for watching (stoic).
@@ -262,8 +314,15 @@ bool AWgpRace::Begin(const FWgpRaceSetup& InSetup, FString& OutError)
 
 	GridSpots = Spawns;
 	GridDepth = 0.7 * MaxBl;
-	BuildCourse();
-	BuildLighting();
+	if (Setup.bDemo)
+	{
+		BuildDemoStage();
+	}
+	else
+	{
+		BuildCourse();
+		BuildLighting();
+	}
 	// One step with the joints held so every machine has a pose before the first frame.
 	// They stand still (no policy) through the countdown: "READY?" for a second, then 3-2-1.
 	Phase = EWgpRacePhase::Countdown;
@@ -274,7 +333,7 @@ bool AWgpRace::Begin(const FWgpRaceSetup& InSetup, FString& OutError)
 	{
 		IntroOrder.Add(I);
 	}
-	bIntro = !FParse::Param(FCommandLine::Get(), TEXT("WgpNoIntro")) && Racers.Num() > 0;
+	bIntro = !Setup.bDemo && !FParse::Param(FCommandLine::Get(), TEXT("WgpNoIntro")) && Racers.Num() > 0;
 	IntroTime = 0.0;
 	if (bIntro)
 	{
@@ -288,6 +347,13 @@ bool AWgpRace::Begin(const FWgpRaceSetup& InSetup, FString& OutError)
 	{
 		OutError = Error;
 		return false;
+	}
+	if (Setup.bDemo)
+	{
+		// The title's attract run: off at once, no countdown, no sounds.
+		Phase = EWgpRacePhase::Running;
+		Countdown = 0.0;
+		RaceTime = 0.0;
 	}
 	for (FWgpRacer& R : Racers)
 	{
@@ -324,14 +390,14 @@ void AWgpRace::BuildCourse()
 	// striped barriers, cones and a start gate. Visual only: the machines run on MuJoCo's
 	// flat floor and the barriers stand back from the track.
 	const double L = Oval.Length;
-	const int32 Segs = 240;
+	const int32 Segs = Oval.bCircuit ? 720 : 240;
 	const double W = Oval.HalfWidth;
 	const double LineW = W * 0.05;
 	const double KerbW = W * 0.16;
 	const double WallGap = W * 0.75;        // track edge to barrier
 	const double WallH = FMath::Max(W * 0.22, 0.02);
 	const double Cm = WgpCoords::CmPerM;
-	const double Z0 = 0.0005 * FMath::Max(1.0, CourseBl / 0.2);  // a little above the floor
+	const double Z0 = 0.001 * FMath::Max(1.0, CourseBl / 0.2);  // a little above the floor
 	// Left of travel is the infield on the oval: the barrier there must not cross the middle.
 	const double InnerEdge = Oval.bStraight ? W + WallGap : FMath::Min(W + WallGap, 0.92 * Oval.R);
 
@@ -366,18 +432,146 @@ void AWgpRace::BuildCourse()
 		AddQuadUp(V, T, WgpCoords::Pos(-Ex, -Ey, 0), WgpCoords::Pos(Ex, -Ey, 0), WgpCoords::Pos(Ex, Ey, 0), WgpCoords::Pos(-Ex, Ey, 0));
 		AddSection(CourseMesh, Section++, V, T, WgpMat::Make(this, FLinearColor::White, Grass, 0.95), 6 * CourseBl * Cm);
 	}
-	// Asphalt: dark grey with fine speckle, plus a pale run-off strip either side.
+	// Asphalt at real size: a 1.2 m tile of stone chips (aggregate) set in dark binder, the chips
+	// standing proud with a little shine, pits between them, faint stains. Bumps and shine come from
+	// a detail texture (normal + roughness) on M_WgpSurface.
 	{
-		UTexture2D* Asphalt = WgpMat::Generate(256, [](int32 X, int32 Y) {
-			const float N = WgpMat::Noise(X, Y, 256, 32, 2, 5);
-			const float Fine = WgpMat::Noise(X, Y, 256, 128, 1, 9);
-			const float G = 0.75f + 0.18f * N + 0.22f * (Fine - 0.5f);
-			return FColor(uint8(58 * G), uint8(58 * G), uint8(62 * G));
-		});
+		static UTexture2D* AsphaltBase = nullptr;
+		static UTexture2D* AsphaltDetail = nullptr;
+		if (!AsphaltBase)
+		{
+			// Crushed stone packed tight: angular chips of mixed size (Voronoi cells, so they are
+			// polygons), each a flat facet with its own tilt and colour (mostly dark grey, some
+			// pink-beige and pale), a little black binder showing in the gaps, finer grit between.
+			constexpr int32 N = 2048;  // 1.2 m tile: 0.6 mm a pixel
+			auto Hash = [](int32 A, int32 B, int32 Seed) {
+				uint32 H = uint32(A) * 374761393u + uint32(B) * 668265263u + uint32(Seed) * 2246822519u;
+				H = (H ^ (H >> 13)) * 1274126177u;
+				return float((H ^ (H >> 16)) & 0xFFFFFF) / float(0xFFFFFF);
+			};
+			struct FCellHit
+			{
+				float D1 = 1e9f, D2 = 1e9f;
+				int32 Gx = 0, Gy = 0;
+				float Px = 0.f, Py = 0.f;
+			};
+			// Nearest and second-nearest seed on a wrapping grid of Cell px cells.
+			// Cells across the tile is a whole number and the cell size follows from it, so the
+			// pattern wraps exactly (no seam line where tiles meet).
+			auto Voronoi = [&](int32 X, int32 Y, int32 CellPx, int32 Seed) {
+				const int32 Cells = FMath::Max(1, FMath::RoundToInt(float(N) / CellPx));
+				const float Cell = float(N) / Cells;
+				const int32 Cx = FMath::FloorToInt(X / Cell), Cy = FMath::FloorToInt(Y / Cell);
+				FCellHit Hit;
+				for (int32 Dy = -2; Dy <= 2; ++Dy)
+				{
+					for (int32 Dx = -2; Dx <= 2; ++Dx)
+					{
+						const int32 Gx = ((Cx + Dx) % Cells + Cells) % Cells, Gy = ((Cy + Dy) % Cells + Cells) % Cells;
+						const float Px = (Cx + Dx + Hash(Gx, Gy, Seed)) * Cell, Py = (Cy + Dy + Hash(Gx, Gy, Seed + 1)) * Cell;
+						const float D = FMath::Sqrt(FMath::Square(X - Px) + FMath::Square(Y - Py));
+						if (D < Hit.D1)
+						{
+							Hit.D2 = Hit.D1;
+							Hit.D1 = D;
+							Hit.Gx = Gx;
+							Hit.Gy = Gy;
+							Hit.Px = Px;
+							Hit.Py = Py;
+						}
+						else if (D < Hit.D2)
+						{
+							Hit.D2 = D;
+						}
+					}
+				}
+				return Hit;
+			};
+			// A chip's colour: granite greys, a few pink-beige and pale ones.
+			auto ChipColor = [&](int32 Gx, int32 Gy, int32 Seed) {
+				const float T = Hash(Gx, Gy, Seed), V = Hash(Gx, Gy, Seed + 1);
+				if (T < 0.05f)
+				{
+					return FLinearColor(0.10f, 0.08f, 0.07f) * (0.8f + 0.4f * V);  // the odd pink-beige
+				}
+				if (T < 0.09f)
+				{
+					return FLinearColor(0.085f, 0.085f, 0.085f) * (0.8f + 0.4f * V);  // the odd pale grey
+				}
+				const float G = 0.022f + 0.035f * V;
+				return FLinearColor(G, G, G * 1.06f);
+			};
+			TArray<float> Hgt, Rgh;
+			TArray<FLinearColor> Alb;
+			Hgt.SetNumUninitialized(N * N);
+			Rgh.SetNumUninitialized(N * N);
+			Alb.SetNumUninitialized(N * N);
+			for (int32 Y = 0; Y < N; ++Y)
+			{
+				for (int32 X = 0; X < N; ++X)
+				{
+					const int32 I = Y * N + X;
+					const float Grain = WgpMat::Noise(X, Y, N, 512, 1, 21);
+					const float Speck = Hash(X, Y, 31);
+					// Binder and grit: near black, sand-sized specks.
+					FLinearColor Col = FLinearColor(0.014f, 0.014f, 0.015f) * (0.8f + 0.5f * Grain);
+					if (Speck > 0.97f)
+					{
+						Col = FLinearColor(0.06f, 0.058f, 0.055f);
+					}
+					float H = 0.08f * Grain;
+					float R = 1.0f;
+					// Fine chips (about 4 mm), then big ones (about 12 mm) on top.
+					const FCellHit Small = Voronoi(X, Y, 8, 40);
+					const float SmallEdge = Small.D2 - Small.D1;
+					if (SmallEdge > 1.8f + 1.6f * Hash(Small.Gx, Small.Gy, 42))
+					{
+						Col = ChipColor(Small.Gx, Small.Gy, 43) * 0.85f;
+						H = 0.3f + 0.15f * Hash(Small.Gx, Small.Gy, 45) + 0.03f * FMath::Min(SmallEdge, 6.f);
+						R = 0.92f;
+					}
+					const FCellHit Big = Voronoi(X, Y, 22, 50);
+					const float Edge = Big.D2 - Big.D1;
+					const float Gap = 2.4f + 4.4f * Hash(Big.Gx, Big.Gy, 52);  // how much binder shows round it
+					if (Hash(Big.Gx, Big.Gy, 51) > 0.08f && Edge > Gap)
+					{
+						// Flat facet, tilted its own way, chipped (rounded) at the rim.
+						const float Ax = 0.03f * (Hash(Big.Gx, Big.Gy, 53) - 0.5f), Ay = 0.03f * (Hash(Big.Gx, Big.Gy, 54) - 0.5f);
+						const float Rim = FMath::SmoothStep(Gap, Gap + 5.f, Edge);
+						H = 0.55f + 0.25f * Hash(Big.Gx, Big.Gy, 55) + Ax * (X - Big.Px) + Ay * (Y - Big.Py);
+						H = FMath::Lerp(0.3f, H, Rim) + 0.04f * Grain;
+						const float Mottle = 0.85f + 0.3f * WgpMat::Noise(X, Y, N, 1024, 1, 56);  // granite grain in the chip
+						Col = ChipColor(Big.Gx, Big.Gy, 57) * Mottle;
+						R = FMath::Lerp(0.95f, 0.85f, Rim);  // matt stone, worn tops barely smoother
+					}
+					Hgt[I] = H;
+					Alb[I] = Col;
+					Rgh[I] = R;
+				}
+			}
+			AsphaltBase = WgpMat::Generate(N, [&](int32 X, int32 Y) { return Alb[Y * N + X].ToFColor(true); });
+			AsphaltDetail = WgpMat::Generate(N, [&](int32 X, int32 Y) {
+				auto H = [&](int32 Xi, int32 Yi) { return Hgt[((Yi + N) % N) * N + (Xi + N) % N]; };
+				const float Dx = H(X + 1, Y) - H(X - 1, Y), Dy = H(X, Y + 1) - H(X, Y - 1);
+				const FVector3f Nrm = FVector3f(-Dx * 3.f, -Dy * 3.f, 1.f).GetSafeNormal();
+				return FLinearColor(0.5f + 0.5f * Nrm.X, 0.5f + 0.5f * Nrm.Y, Rgh[Y * N + X]).ToFColor(true);
+			});
+			if (AsphaltBase)
+			{
+				AsphaltBase->AddToRoot();
+			}
+			if (AsphaltDetail)
+			{
+				AsphaltDetail->AddToRoot();
+			}
+		}
+		// The tile is 1.2 m for big machines (a wide road); for a field of small ones (the narrowest
+		// road) the stones shrink to about 0.22x, so they still read as fine grit next to a pair of pliers.
+		const double AsphaltTile = 1.2 * FMath::Clamp(W / 5.0, 0.22, 1.0);
 		TArray<FVector> V;
 		TArray<int32> T;
 		Full(-W, W, Z0, V, T);
-		AddSection(CourseMesh, Section++, V, T, WgpMat::Make(this, FLinearColor::White, Asphalt, 0.85), 2 * W * Cm);
+		AddSection(CourseMesh, Section++, V, T, WgpMat::MakeSurface(this, AsphaltBase, AsphaltDetail, 1.6, 0.72, 1.0), AsphaltTile * Cm);
 		TArray<FVector> V2;
 		TArray<int32> T2;
 		Full(W + KerbW, InnerEdge, Z0, V2, T2);
@@ -417,9 +611,10 @@ void AWgpRace::BuildCourse()
 		}
 		else
 		{
-			const double PiR = UE_DOUBLE_PI * Oval.R;
-			Kerb(Oval.S, Oval.S + PiR);
-			Kerb(2 * Oval.S + PiR, 2 * Oval.S + 2 * PiR);
+			for (const FWgpOval::FCorner& C : Oval.Corners())
+			{
+				Kerb(C.From, C.To);
+			}
 		}
 		AddSection(CourseMesh, Section++, VR, TR, WgpMat::Make(this, FLinearColor(0.75f, 0.05f, 0.04f), nullptr, 0.6));
 		AddSection(CourseMesh, Section++, VW, TW, WgpMat::Make(this, FLinearColor(0.92f, 0.92f, 0.92f), nullptr, 0.6));
@@ -433,7 +628,7 @@ void AWgpRace::BuildCourse()
 		TArray<int32> T;
 		auto Across = [&](double S0, double S1) {
 			const FVector2D A = Oval.Point(S0), B = Oval.Point(S1), Tg = Oval.Tangent(S0), Nn(-Tg.Y, Tg.X);
-			AddQuadUp(V, T, WgpCoords::Pos(A - Nn * W, Z0 * 3), WgpCoords::Pos(B - Nn * W, Z0 * 3), WgpCoords::Pos(B + Nn * W, Z0 * 3), WgpCoords::Pos(A + Nn * W, Z0 * 3));
+			AddQuadUp(V, T, WgpCoords::Pos(A - Nn * W, Z0 * 4), WgpCoords::Pos(B - Nn * W, Z0 * 4), WgpCoords::Pos(B + Nn * W, Z0 * 4), WgpCoords::Pos(A + Nn * W, Z0 * 4));
 		};
 		Across(0.0, 2 * Cell);
 		if (Oval.bStraight)
@@ -449,8 +644,8 @@ void AWgpRace::BuildCourse()
 		for (const FVector2D& P : GridSpots)
 		{
 			const FVector2D F = P + Tg * GridDepth * 0.9;  // just in front of the machine
-			AddQuadUp(VG, TG, WgpCoords::Pos(F - Nn * Half, Z0 * 3), WgpCoords::Pos(F + Tg * LineW * 1.5 - Nn * Half, Z0 * 3),
-				WgpCoords::Pos(F + Tg * LineW * 1.5 + Nn * Half, Z0 * 3), WgpCoords::Pos(F + Nn * Half, Z0 * 3));
+			AddQuadUp(VG, TG, WgpCoords::Pos(F - Nn * Half, Z0 * 6), WgpCoords::Pos(F + Tg * LineW * 1.5 - Nn * Half, Z0 * 6),
+				WgpCoords::Pos(F + Tg * LineW * 1.5 + Nn * Half, Z0 * 6), WgpCoords::Pos(F + Nn * Half, Z0 * 6));
 		}
 		AddSection(CourseMesh, Section++, VG, TG, WgpMat::Make(this, FLinearColor(0.9f, 0.9f, 0.9f), nullptr, 0.7));
 	}
@@ -554,18 +749,373 @@ void AWgpRace::BuildCourse()
 	if (!Oval.bStraight)
 	{
 		UMaterialInterface* Orange = WgpMat::Make(this, FLinearColor(1.0f, 0.3f, 0.02f), nullptr, 0.5);
-		const double PiR = UE_DOUBLE_PI * Oval.R;
-		for (double Apex : {Oval.S + PiR / 2, 2 * Oval.S + 1.5 * PiR})
+		for (const FWgpOval::FCorner& C : Oval.Corners())
 		{
+			const double Apex = 0.5 * (C.From + C.To);
 			for (int32 K = -1; K <= 1; ++K)
 			{
 				const double S = Apex + K * 0.6 * W;
 				const FVector2D T = Oval.Tangent(S), Nn(-T.Y, T.X);
-				const FVector2D Q = Oval.Point(S) + Nn * FMath::Min(W + KerbW + 0.35 * WallGap, 0.8 * Oval.R);  // inside of the corner (left of travel)
+				const FVector2D Q = Oval.Point(S) + Nn * C.Turn * FMath::Min(W + KerbW + 0.35 * WallGap, 0.8 * Oval.R);  // inside of the corner
 				const double Sz = 0.18 * W;
 				AddProp(Cone, FTransform(FRotator::ZeroRotator, WgpCoords::Pos(Q, Sz / 2), FVector(Sz * 0.6, Sz * 0.6, Sz) * Cm / 100.0), Orange);
 			}
 		}
+	}
+	// Trackside scenery, all behind the barriers: grandstands full of spectators on both sides
+	// wherever they fit, sponsor boards along their foot, and tyre stacks on the outside of
+	// every corner. Nothing stands in the infield except stands facing the track. Anything that would come near another part
+	// of the track (the circuit doubles back on itself) is left out.
+	{
+		UProceduralMeshComponent* Deco = NewObject<UProceduralMeshComponent>(this);
+		Deco->SetupAttachment(RootComponent);
+		Deco->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Deco->RegisterComponent();
+		int32 DecoSection = 0;
+		struct FBuf
+		{
+			TArray<FVector> V, N;
+			TArray<int32> T;
+			TArray<FVector2D> UV;
+		};
+		// A quad A B C D (world cm) facing Nrm, with UVs.
+		auto Quad = [](FBuf& B, const FVector& P0, const FVector& P1, const FVector& P2, const FVector& P3, const FVector& Nrm,
+						FVector2D U0, FVector2D U1, FVector2D U2, FVector2D U3) {
+			const int32 I = B.V.Num();
+			B.V.Append({P0, P1, P2, P3});
+			B.N.Append({Nrm, Nrm, Nrm, Nrm});
+			B.UV.Append({U0, U1, U2, U3});
+			auto Tri = [&](int32 A, int32 Bi, int32 C) {
+				if ((((B.V[Bi] - B.V[C]) ^ (B.V[A] - B.V[C])) | Nrm) >= 0.0)
+				{
+					B.T.Append({A, Bi, C});
+				}
+				else
+				{
+					B.T.Append({A, C, Bi});
+				}
+			};
+			Tri(I, I + 1, I + 2);
+			Tri(I, I + 2, I + 3);
+		};
+		auto Flush = [&](FBuf& B, UMaterialInterface* Mat) {
+			if (B.V.Num() > 0)
+			{
+				Deco->CreateMeshSection_LinearColor(DecoSection, B.V, B.T, B.N, B.UV, TArray<FLinearColor>(), TArray<FProcMeshTangent>(), false);
+				Deco->SetMaterial(DecoSection++, Mat);
+			}
+		};
+		const double OuterEdge = W + WallGap;
+		// Far enough from every part of the track (the barriers stand at 1.75 W).
+		auto Clear = [&](const FVector2D& Q) {
+			double A = 0.0, D = 0.0;
+			Oval.Nearest(Q, A, D);
+			return D >= W + 0.6 * WallGap;
+		};
+
+		// Grandstands all the way round, outside the barriers, on both sides of the track:
+		// a wall of sponsor boards at the foot (Content/Textures/billboards.png, eight panels,
+		// Scripts/make_billboard_texture.py), stepped tiers above with a row of spectators on
+		// each riser, a red light along the top. Left out where the stand would not fit: on
+		// the inside of a tight bend, or near another part of the track.
+		{
+			UTexture2D* Crowd = WgpMat::Generate(256, [](int32 X, int32 Y) {
+				// Eight people a tile, each 32 px wide (stretched 4x across).
+				static const FColor Shirts[] = {FColor(220, 30, 40), FColor(240, 240, 240), FColor(30, 80, 200), FColor(250, 200, 20),
+					FColor(30, 160, 90), FColor(240, 120, 20), FColor(20, 20, 24), FColor(150, 40, 170)};
+				static const FColor Skins[] = {FColor(235, 190, 150), FColor(200, 150, 110), FColor(150, 100, 70), FColor(60, 40, 30)};
+				const FColor Seat(28, 28, 34);
+				const int32 Col = X / 32, Lx = X % 32;
+				uint32 Hs = uint32(Col + 1) * 2654435761u;
+				Hs ^= Hs >> 13;
+				Hs *= 1103515245u;
+				if ((Hs >> 20) % 6 == 0)
+				{
+					return Seat;  // an empty seat
+				}
+				const int32 Jit = int32((Hs >> 8) % 40);
+				const float Dx = (Lx - 16) / 6.5f, Dy = (Y - (70 + Jit)) / 26.f;
+				if (Dx * Dx + Dy * Dy < 1.f)
+				{
+					return Skins[(Hs >> 4) % 4];
+				}
+				if (Lx >= 4 && Lx <= 28 && Y >= 100 + Jit)
+				{
+					return Shirts[(Hs >> 12) % 8];
+				}
+				return Seat;
+			});
+			UTexture2D* Ads = LoadContentTexture(TEXT("Textures/billboards.png"));
+			FBuf People, Concrete, Boards, Glow;
+			const int32 Tiers = 5;
+			const double Off0 = OuterEdge + 0.5 * FMath::Min(W, SceneU) + 0.4 * SceneU;  // the board wall (floodlights stand in front of it)
+			const double BoardH = 0.45 * SceneU, PanelL = 4.0 * BoardH;  // the panels are 4:1
+			const double D = 0.34 * SceneU, H = 0.2 * SceneU, Depth = Tiers * D, Top = BoardH + Tiers * H;
+			const double Ds = PanelL / 6.0;
+			const double Tile = 4.0 * H;
+			const double From0 = Oval.bStraight ? RibbonFrom : 0.0, To0 = Oval.bStraight ? RibbonTo : L;
+			const FVector Up(0, 0, 1);
+			const FVector2D Zero2 = FVector2D::ZeroVector;
+			for (double Side : {-1.0, 1.0})
+			{
+				if (Side > 0.0 && !Oval.bStraight)
+				{
+					continue;  // laps: round the outside only (stands in the infield pile up into a block)
+				}
+				// Does a stand fit at arc S?
+				auto Fits = [&](double S) {
+					const FVector2D C = Oval.Point(S), Tg = Oval.Tangent(S), Nn(-Tg.Y, Tg.X);
+					// Curvature towards this side: the stand is on the inside of the bend.
+					const FVector2D T0 = Oval.Tangent(S - 0.5 * W), T1 = Oval.Tangent(S + 0.5 * W);
+					const double K = (T0.X * T1.Y - T0.Y * T1.X) / W;  // + left
+					if (K * Side > 0.0 && (Off0 + Depth) * FMath::Abs(K) > 0.85)
+					{
+						return false;
+					}
+					return Clear(C + Nn * Side * Off0) && Clear(C + Nn * Side * (Off0 + Depth));
+				};
+				auto P3 = [&](double S, double Off, double Z) {
+					const FVector2D Tg = Oval.Tangent(S), Nn(-Tg.Y, Tg.X);
+					return WgpCoords::Pos(Oval.Point(S) + Nn * Side * Off, Z);
+				};
+				auto ToTrack = [&](double S) {
+					const FVector2D Tg = Oval.Tangent(S), Nn(-Tg.Y, Tg.X);
+					return WgpCoords::Dir(-Nn.X * Side, -Nn.Y * Side, 0.0);
+				};
+				auto Cap = [&](double S, double Dir) {
+					// The stand's end: a stepped side wall.
+					const FVector2D Tg = Oval.Tangent(S);
+					const FVector Out = WgpCoords::Dir(Tg.X * Dir, Tg.Y * Dir, 0.0);
+					for (int32 K = 0; K < Tiers; ++K)
+					{
+						const double O0 = Off0 + K * D, O1 = O0 + D, Z1 = BoardH + (K + 1) * H;
+						Quad(Concrete, P3(S, O0, 0.0), P3(S, O1, 0.0), P3(S, O1, Z1), P3(S, O0, Z1), Out, Zero2, Zero2, Zero2, Zero2);
+					}
+				};
+				// Steps on a grid from arc 0, so no board quad straddles two panels.
+				const double Start = FMath::FloorToDouble(From0 / Ds) * Ds;
+				const int32 Steps = FMath::Max(1, FMath::CeilToInt((To0 - Start) / Ds));
+				// Stand lights: a wide white flood from over the barrier onto the tiers and the
+				// boards, one every LightGap metres measured along the stand itself (round a bend
+				// the stand is longer than the track), the first half a gap into each stand, so
+				// every stand on every course is lit the same. No shadows, to keep it cheap.
+				const double LightGap = 1.5 * PanelL;
+				double SinceLight = 0.0;
+				auto StandLight = [&](double S) {
+					const FVector Src = P3(S, Off0 - 1.2 * SceneU, Top + 1.2 * SceneU);
+					const FVector Dst = P3(S, Off0 + 0.45 * Depth, 0.45 * Top);
+					USpotLightComponent* L = NewObject<USpotLightComponent>(this);
+					L->SetupAttachment(RootComponent);
+					L->SetMobility(EComponentMobility::Movable);
+					L->SetWorldLocationAndRotation(Src, (Dst - Src).Rotation());
+					const double Dm = (Dst - Src).Size() / WgpCoords::CmPerM;
+					L->SetIntensityUnits(ELightUnits::Candelas);
+					L->SetIntensity(float(40.0 * Dm * Dm));
+					L->SetLightColor(FLinearColor(1.f, 0.93f, 0.85f));
+					L->SetAttenuationRadius(float(3.0 * Dm * WgpCoords::CmPerM));
+					L->SetInnerConeAngle(35.f);
+					L->SetOuterConeAngle(60.f);
+					L->SetCastShadows(false);
+					L->SetVolumetricScatteringIntensity(0.f);
+					L->RegisterComponent();
+				};
+				bool bOpen = false;
+				for (int32 I = 0; I <= Steps; ++I)
+				{
+					const double S0 = Start + I * Ds, S1 = S0 + Ds;
+					// Keep clear of the start gate (and the goal on the straight).
+					const bool bGate = FMath::Abs(S0 + 0.5 * Ds) < 1.2 * W || (Oval.bStraight && FMath::Abs(S0 + 0.5 * Ds - L) < 1.2 * W);
+					const bool bOk = I < Steps && !bGate && Fits(S0) && Fits(S1);
+					if (bOk && !bOpen)
+					{
+						Cap(S0, -1.0);
+						bOpen = true;
+						SinceLight = 0.5 * LightGap;
+					}
+					else if (!bOk && bOpen)
+					{
+						Cap(S0, 1.0);
+						bOpen = false;
+					}
+					if (!bOk)
+					{
+						continue;
+					}
+					SinceLight += (P3(S1, Off0 + 0.45 * Depth, 0.0) - P3(S0, Off0 + 0.45 * Depth, 0.0)).Size() / WgpCoords::CmPerM;
+					if (SinceLight >= LightGap)
+					{
+						StandLight(S0 + 0.5 * Ds);
+						SinceLight -= LightGap;
+					}
+					// Sponsor boards: panel K over arc [K, K+1) * PanelL.
+					const int32 Panel = (FMath::FloorToInt(S0 / PanelL) + (Side > 0 ? 3 : 0)) & 7;
+					const double U0 = (Panel % 2) * 0.5 + 0.5 * (S0 - FMath::FloorToDouble(S0 / PanelL + 1e-6) * PanelL) / PanelL;
+					const double U1 = U0 + 0.5 * Ds / PanelL;
+					const double V0 = (Panel / 2) * 0.25;
+					const FVector N0 = ToTrack(S0 + 0.5 * Ds);
+					Quad(Boards, P3(S0, Off0, BoardH), P3(S1, Off0, BoardH), P3(S1, Off0, 0.0), P3(S0, Off0, 0.0), N0,
+						FVector2D(U0, V0), FVector2D(U1, V0), FVector2D(U1, V0 + 0.25), FVector2D(U0, V0 + 0.25));
+					// Tiers: a riser of spectators, then the step.
+					for (int32 K = 0; K < Tiers; ++K)
+					{
+						const double O0 = Off0 + K * D, O1 = O0 + D, Za = BoardH + K * H, Zb = Za + H;
+						const double Sh = 0.37 * K;
+						Quad(People, P3(S0, O0, Zb), P3(S1, O0, Zb), P3(S1, O0, Za), P3(S0, O0, Za), N0,
+							FVector2D(S0 / Tile + Sh, 0), FVector2D(S1 / Tile + Sh, 0), FVector2D(S1 / Tile + Sh, 1), FVector2D(S0 / Tile + Sh, 1));
+						Quad(Concrete, P3(S0, O0, Zb), P3(S1, O0, Zb), P3(S1, O1, Zb), P3(S0, O1, Zb), Up, Zero2, Zero2, Zero2, Zero2);
+					}
+					// Back wall up to a parapet, and a red light strip along its top.
+					const double Back = Off0 + Depth;
+					Quad(Concrete, P3(S0, Back, 0.0), P3(S1, Back, 0.0), P3(S1, Back, Top + 0.5 * H), P3(S0, Back, Top + 0.5 * H), -N0, Zero2, Zero2, Zero2, Zero2);
+					Quad(Concrete, P3(S0, Back, Top + 0.5 * H), P3(S1, Back, Top + 0.5 * H), P3(S1, Back, Top), P3(S0, Back, Top), N0, Zero2, Zero2, Zero2, Zero2);
+					Quad(Glow, P3(S0, Back - 0.02 * SceneU, Top + 0.5 * H), P3(S1, Back - 0.02 * SceneU, Top + 0.5 * H), P3(S1, Back - 0.02 * SceneU, Top + 0.38 * H), P3(S0, Back - 0.02 * SceneU, Top + 0.38 * H), N0,
+						Zero2, Zero2, Zero2, Zero2);
+				}
+			}
+			Flush(People, WgpMat::Make(this, FLinearColor(1.3f, 1.3f, 1.3f), Crowd, 0.9));
+			Flush(Concrete, WgpMat::Make(this, FLinearColor(0.32f, 0.33f, 0.36f), nullptr, 0.9));
+			Flush(Boards, WgpMat::Make(this, FLinearColor(1.4f, 1.4f, 1.4f), Ads, 0.5));
+			Flush(Glow, WgpMat::MakeGlow(this, FLinearColor(0.9f, 0.02f, 0.03f), 2.0));
+		}
+
+		// Tyre stacks on the outside of every corner, black with every third one white.
+		{
+			static UStaticMesh* Cylinder = WgpMat::Shape(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+			UMaterialInterface* Rubber = WgpMat::Make(this, FLinearColor(0.025f, 0.025f, 0.03f), nullptr, 0.85);
+			UMaterialInterface* WhiteT = WgpMat::Make(this, FLinearColor(0.85f, 0.85f, 0.85f), nullptr, 0.7);
+			const double Dia = 0.34 * SceneU, Ht = 0.36 * SceneU;
+			for (const FWgpOval::FCorner& Cn : Oval.Corners())
+			{
+				const double Side = -Cn.Turn;
+				const double Off = (Side > 0 ? InnerEdge : OuterEdge) + 0.6 * Dia;
+				const double Span = Cn.To - Cn.From;
+				const int32 Count = FMath::Clamp(FMath::RoundToInt(Span / (0.5 * FMath::Max(W, SceneU))), 2, 40);
+				for (int32 I = 0; I < Count; ++I)
+				{
+					const double S = Cn.From + Span * (I + 0.5) / Count;
+					const FVector2D C = Oval.Point(S), Tg = Oval.Tangent(S), Nn(-Tg.Y, Tg.X);
+					const FVector2D Q = C + Nn * Side * Off;
+					if (!Clear(Q))
+					{
+						continue;
+					}
+					for (int32 Row = 0; Row < 2; ++Row)  // two deep
+					{
+						const FVector2D Q2 = Q + Nn * Side * Row * Dia;
+						AddProp(Cylinder, FTransform(FRotator::ZeroRotator, WgpCoords::Pos(Q2, Ht / 2), FVector(Dia, Dia, Ht) * Cm / 100.0),
+							(I + Row) % 3 == 0 ? WhiteT : Rubber, false);
+					}
+				}
+			}
+		}
+	}
+
+}
+
+void AWgpRace::BuildDemoStage()
+{
+	// The showroom's look for the title's attract run: a glossy black floor, red dashes of
+	// light either side of the line the machine runs, black and red slanted slabs standing
+	// about, dark red haze, and lights that travel with the machine (UpdateCameras).
+	const double W = Oval.HalfWidth;
+	const double Cm = WgpCoords::CmPerM;
+	const FLinearColor RedC(0.86f, 0.02f, 0.04f);
+	static UStaticMesh* Cube = WgpMat::Shape(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	int32 Section = 0;
+	{
+		TArray<FVector> V;
+		TArray<int32> T;
+		const double Ex = Oval.Extent().X + 30.0 * W, Ey = Oval.Extent().Y + 30.0 * W;
+		AddQuadUp(V, T, WgpCoords::Pos(-Ex, -Ey, 0), WgpCoords::Pos(Ex, -Ey, 0), WgpCoords::Pos(Ex, Ey, 0), WgpCoords::Pos(-Ex, Ey, 0));
+		AddSection(CourseMesh, Section++, V, T, WgpMat::Make(this, FLinearColor(0.006f, 0.006f, 0.007f), nullptr, 0.12));
+	}
+	{
+		TArray<FVector> V;
+		TArray<int32> T;
+		const double Dash = 0.6 * W, Gap = 0.4 * W, Half = 0.03 * W, Z = 0.002 * W;
+		for (double S = 0.0; S < Oval.Length; S += Dash + Gap)
+		{
+			for (double Side : {-1.0, 1.0})
+			{
+				const int32 N = 3;
+				for (int32 I = 0; I < N; ++I)
+				{
+					const double A = S + Dash * I / N, B = S + Dash * (I + 1) / N;
+					const FVector2D Ta = Oval.Tangent(A), Tb = Oval.Tangent(B);
+					const FVector2D Na(-Ta.Y, Ta.X), Nb(-Tb.Y, Tb.X);
+					const FVector2D Ca = Oval.Point(A) + Na * Side * 1.3 * W, Cb = Oval.Point(B) + Nb * Side * 1.3 * W;
+					AddQuadUp(V, T, WgpCoords::Pos(Ca - Na * Half, Z), WgpCoords::Pos(Cb - Nb * Half, Z), WgpCoords::Pos(Cb + Nb * Half, Z), WgpCoords::Pos(Ca + Na * Half, Z));
+				}
+			}
+		}
+		AddSection(CourseMesh, Section++, V, T, WgpMat::MakeGlow(this, RedC, 6.0));
+	}
+	{
+		UMaterialInterface* DimRed = WgpMat::MakeGlow(this, RedC, 1.2);
+		UMaterialInterface* Black = WgpMat::Make(this, FLinearColor(0.01f, 0.01f, 0.01f), nullptr, 0.4);
+		FRandomStream Rng(7);
+		const FVector2D Box = Oval.Extent() + FVector2D(14.0 * W);
+		int32 Placed = 0;
+		for (int32 Try = 0; Try < 2000 && Placed < 140; ++Try)
+		{
+			const FVector2D P(Rng.FRandRange(-Box.X, Box.X), Rng.FRandRange(-Box.Y, Box.Y));
+			double A = 0.0, D = 0.0;
+			Oval.Nearest(P, A, D);
+			if (D < 3.0 * W)
+			{
+				continue;  // keep the machine's way clear
+			}
+			const double H = Rng.FRandRange(1.5, 7.0) * W, Wd = Rng.FRandRange(0.4, 1.3) * W;
+			const bool bRed = Placed % 3 == 0;
+			AddProp(Cube, FTransform(FRotator(0.0, Rng.FRandRange(0.0, 180.0), Rng.FRandRange(-14.0, 14.0)), WgpCoords::Pos(P, H / 2 - 0.2 * W),
+				FVector(Wd, 0.15 * W, H) * Cm / 100.0), bRed ? DimRed : Black, false);
+			++Placed;
+		}
+	}
+	{
+		UExponentialHeightFogComponent* Fog = NewObject<UExponentialHeightFogComponent>(this);
+		Fog->SetupAttachment(RootComponent);
+		Fog->SetRelativeLocation(FVector(0, 0, -50));
+		Fog->SetFogDensity(0.03f);
+		Fog->SetFogHeightFalloff(0.4f);
+		Fog->SetFogInscatteringColor(FLinearColor(0.02f, 0.004f, 0.006f));
+		Fog->SetVolumetricFog(true);
+		Fog->SetVolumetricFogScatteringDistribution(0.6f);
+		Fog->SetVolumetricFogExtinctionScale(1.5f);
+		Fog->RegisterComponent();
+
+		UPostProcessComponent* PP = NewObject<UPostProcessComponent>(this);
+		PP->SetupAttachment(RootComponent);
+		PP->bUnbound = true;
+		PP->Settings.bOverride_VignetteIntensity = true;
+		PP->Settings.VignetteIntensity = 0.75f;
+		PP->Settings.bOverride_BloomIntensity = true;
+		PP->Settings.BloomIntensity = 1.4f;
+		PP->Settings.bOverride_SceneFringeIntensity = true;
+		PP->Settings.SceneFringeIntensity = 0.6f;
+		PP->Settings.bOverride_MotionBlurAmount = true;
+		PP->Settings.MotionBlurAmount = 0.3f;
+		PP->Settings.bOverride_AutoExposureLowPercent = true;  // meter on the lit machine, not the black stage
+		PP->Settings.AutoExposureLowPercent = 80.f;
+		PP->Settings.bOverride_AutoExposureHighPercent = true;
+		PP->Settings.AutoExposureHighPercent = 98.f;
+		PP->RegisterComponent();
+
+		DemoSpot = NewObject<USpotLightComponent>(this);
+		DemoSpot->SetupAttachment(RootComponent);
+		DemoSpot->SetMobility(EComponentMobility::Movable);
+		DemoSpot->SetIntensityUnits(ELightUnits::Candelas);
+		DemoSpot->SetLightColor(FLinearColor(1.0f, 0.95f, 0.88f));
+		DemoSpot->SetVolumetricScatteringIntensity(3.f);
+		DemoSpot->SetCastShadows(true);
+		DemoSpot->RegisterComponent();
+		DemoBack = NewObject<UPointLightComponent>(this);
+		DemoBack->SetupAttachment(RootComponent);
+		DemoBack->SetMobility(EComponentMobility::Movable);
+		DemoBack->SetIntensityUnits(ELightUnits::Candelas);
+		DemoBack->SetLightColor(RedC);
+		DemoBack->SetCastShadows(false);
+		DemoBack->RegisterComponent();
 	}
 }
 
@@ -949,23 +1499,105 @@ void AWgpRace::UpdateCameras(float DeltaSeconds, double Alpha)
 		}
 	}
 
+	// What a camera frames for a machine: its root across the ground, the middle of its mesh
+	// bounds in height, and a size from the bounds as well as its body length, so a machine that
+	// stands up or splays (a wrench on end, open pliers) is shown whole, not its foot.
+	auto Frame = [&](const FWgpRacer& R, FVector& Look, double& Bl) {
+		const FVector Root = FMath::Lerp(R.Prev[0].GetLocation(), R.Cur[0].GetLocation(), Alpha);
+		Look = FVector(Root.X, Root.Y, 0.4 * R.BodyLength * WgpCoords::CmPerM);
+		Bl = R.BodyLength;
+		if (R.Visual)
+		{
+			const FBox Bx = R.Visual->GetComponentsBoundingBox(true);
+			if (Bx.IsValid)
+			{
+				Look.Z = FMath::Max(Look.Z, Bx.GetCenter().Z);
+				Bl = FMath::Max(Bl, 1.3 * Bx.GetExtent().Size() / WgpCoords::CmPerM);
+			}
+		}
+	};
+
 	auto Place = [&](ACameraActor* Cam, const FWgpRacer& R, double Azimuth, double Elevation = CamElevation, double Zoom = 1.0) {
 		if (!Cam || R.Cur.Num() == 0)
 		{
 			return;
 		}
-		const FVector Root = FMath::Lerp(R.Prev[0].GetLocation(), R.Cur[0].GetLocation(), Alpha);
-		const FVector LookAt(Root.X, Root.Y, 0.4 * R.BodyLength * WgpCoords::CmPerM);
+		FVector LookAt;
+		double Bl;
+		Frame(R, LookAt, Bl);
 		const double Az = FMath::DegreesToRadians(Azimuth), El = FMath::DegreesToRadians(Elevation);
 		const FVector FwdM(FMath::Cos(El) * FMath::Cos(Az), FMath::Cos(El) * FMath::Sin(Az), FMath::Sin(El));
 		const FVector Fwd = WgpCoords::Dir(FwdM.X, FwdM.Y, FwdM.Z);
-		const double Dist = Zoom * CamDistanceBl * R.BodyLength * WgpCoords::CmPerM;
+		const double Dist = Zoom * CamDistanceBl * Bl * WgpCoords::CmPerM;
 		Cam->SetActorLocationAndRotation(LookAt - Fwd * Dist, FRotator(Elevation, WgpCoords::Yaw(Azimuth), 0.0));
 	};
 
 	FVector IntroEye;
 	FRotator IntroRot;
-	if (IntroPose(Alpha, IntroEye, IntroRot))
+	if (Setup.bDemo)
+	{
+		// The title's attract run: a low three-quarter view from in front, swinging slowly from
+		// one side to the other, the machine kept right of centre (the menu is on the left).
+		if (FollowCamera && Racers.Num() > 0 && Racers[0].Cur.Num() > 0)
+		{
+			const FWgpRacer& R = Racers[0];
+			DemoTime += DeltaSeconds;
+			// Follow a smoothed position and heading, so the machine's own lurches and wobbles
+			// play out in the frame instead of shaking the camera.
+			const FVector Root = FMath::Lerp(R.Prev[0].GetLocation(), R.Cur[0].GetLocation(), Alpha);
+			const FVector Raw(Root.X, Root.Y, 0.3 * R.BodyLength * WgpCoords::CmPerM);
+			// Two smoothing stages in a row (a critically damped follow): the machine's stroke-by-
+			// stroke surges are filtered out, only its steady progress moves the camera.
+			// The target coasts on a heavily smoothed velocity and is only gently pulled to the
+			// machine, so it neither lags behind (the machine stays in frame) nor shakes.
+			const double KPos = 1.0 - FMath::Exp(-1.0 * DeltaSeconds), KVel = 1.0 - FMath::Exp(-0.8 * DeltaSeconds), KDir = 1.0 - FMath::Exp(-1.2 * DeltaSeconds);
+			if (DemoPos.IsZero() || DeltaSeconds <= 0.0)
+			{
+				DemoPos = Raw;
+				DemoRawPrev = Raw;
+			}
+			else
+			{
+				const FVector V = (Raw - DemoRawPrev) / DeltaSeconds;
+				DemoRawPrev = Raw;
+				DemoVel += (V - DemoVel) * KVel;
+				DemoPos += DemoVel * DeltaSeconds;
+				DemoPos += (Raw - DemoPos) * KPos;
+			}
+			const FVector2D Want = Oval.Tangent(R.Progress);
+			DemoDir = DemoDir.IsNearlyZero() ? Want : (DemoDir + (Want - DemoDir) * KDir).GetSafeNormal();
+			const double Heading = FMath::RadiansToDegrees(FMath::Atan2(DemoDir.Y, DemoDir.X));
+			const double Az = Heading + 180.0 + 38.0 * FMath::Sin(0.16 * DemoTime);  // the camera looks back at the machine
+			const double El = -11.0;
+			const double AzR = FMath::DegreesToRadians(Az), ElR = FMath::DegreesToRadians(El);
+			const FVector Look = WgpCoords::Dir(FMath::Cos(ElR) * FMath::Cos(AzR), FMath::Cos(ElR) * FMath::Sin(AzR), FMath::Sin(ElR));
+			const double Dist = 0.65 * CamDistanceBl * R.BodyLength * WgpCoords::CmPerM;  // the whole machine in frame
+			const FRotator Rot(El, WgpCoords::Yaw(Az), 0.0);
+			// Kept right of centre (the menu is on the left).
+			FollowCamera->SetActorLocationAndRotation(DemoPos - Look * Dist - Rot.Quaternion().GetRightVector() * 0.32 * Dist, Rot);
+			// The showroom's lights, carried along: a white spot from above, red behind.
+			const FVector Target = DemoPos;
+			const FVector Ahead = WgpCoords::Dir(DemoDir.X, DemoDir.Y, 0.0);
+			if (DemoSpot)
+			{
+				const FVector SpotPos = Target + Ahead * 0.3 * Dist + FVector(0, 0, 1.1 * Dist);
+				const double SpotD = (SpotPos - Target).Size();
+				DemoSpot->SetWorldLocationAndRotation(SpotPos, (Target - SpotPos).Rotation());
+				DemoSpot->SetIntensity(float(220.0 * FMath::Square(SpotD / 420.0)));
+				DemoSpot->SetAttenuationRadius(float(2.5 * SpotD));
+				DemoSpot->SetOuterConeAngle(30.f);
+				DemoSpot->SetInnerConeAngle(16.f);
+			}
+			if (DemoBack)
+			{
+				const double BackD = 0.6 * Dist;
+				DemoBack->SetWorldLocation(Target - Ahead * BackD + FVector(0, 0, 0.35 * Dist));
+				DemoBack->SetIntensity(float(30.0 * FMath::Square(BackD / 260.0)));
+				DemoBack->SetAttenuationRadius(float(3.5 * BackD));
+			}
+		}
+	}
+	else if (IntroPose(Alpha, IntroEye, IntroRot))
 	{
 		// Intro and countdown: one shot for everyone (the watching camera, every player's).
 		if (FollowCamera)
@@ -1019,11 +1651,12 @@ void AWgpRace::UpdateCameras(float DeltaSeconds, double Alpha)
 			const double Want = FMath::RadiansToDegrees(FMath::Atan2(Heading.Y, Heading.X)) + 180.0;
 			const double K = DeltaSeconds > 0.f ? 1.0 - FMath::Exp(-2.5 * DeltaSeconds) : 1.0;
 			FollowAzimuth += FMath::UnwindDegrees(Want - FollowAzimuth) * K;
-			const FVector Root = FMath::Lerp(R.Prev[0].GetLocation(), R.Cur[0].GetLocation(), Alpha);
-			const FVector Look(Root.X, Root.Y, 0.4 * R.BodyLength * WgpCoords::CmPerM);
+			FVector Look;
+			double Bl;
+			Frame(R, Look, Bl);
 			const double KG = DeltaSeconds > 0.f && bWatchInit ? 1.0 - FMath::Exp(-5.0 * DeltaSeconds) : 1.0;
 			WatchLook += (Look - WatchLook) * KG;
-			WatchBl += (R.BodyLength - WatchBl) * KG;
+			WatchBl += (Bl - WatchBl) * KG;
 			bWatchInit = true;
 			const double Az = FMath::DegreesToRadians(FollowAzimuth + OrbitDeg), El = FMath::DegreesToRadians(TiltDeg);
 			const FVector Fwd = WgpCoords::Dir(FMath::Cos(El) * FMath::Cos(Az), FMath::Cos(El) * FMath::Sin(Az), FMath::Sin(El));
@@ -1170,6 +1803,38 @@ void AWgpRace::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	if (Phase == EWgpRacePhase::Done || !Sim)
 	{
+		return;
+	}
+	// The first frames are a camera cut: the exposure starts from this scene instead of
+	// adapting over seconds from the previous one (the title's dark stage left the race
+	// intro burnt out to white).
+	if (CutFrames > 0)
+	{
+		--CutFrames;
+		if (APlayerController* CutPC = UGameplayStatics::GetPlayerController(this, 0))
+		{
+			if (CutPC->PlayerCameraManager)
+			{
+				CutPC->PlayerCameraManager->SetGameCameraCutThisFrame();
+			}
+		}
+	}
+
+	if (Setup.bDemo)
+	{
+		// The title's attract run: the menu has the input; just run and film.
+		Accum += FMath::Min(double(DeltaSeconds), 0.1);
+		while (Accum >= Dt)
+		{
+			Accum -= Dt;
+			if (!StepOnce() || !Error.IsEmpty())
+			{
+				UE_LOG(LogWgp, Warning, TEXT("title: demo run stopped: %s"), *Error);
+				Phase = EWgpRacePhase::Done;
+				return;
+			}
+		}
+		UpdateCameras(DeltaSeconds, Accum / Dt);
 		return;
 	}
 
@@ -1407,9 +2072,21 @@ bool AWgpRace::IntroPose(double Alpha, FVector& OutEye, FRotator& OutRot) const
 		const double E = U * U * (3.0 - 2.0 * U);
 		const double Side = (K % 2 == 0) ? 1.0 : -1.0;
 		const double Az = FMath::DegreesToRadians(Head + Side * (-55.0 + 100.0 * E));  // from the machine towards the camera
-		const double El = FMath::DegreesToRadians(FMath::Lerp(6.0, 16.0, E));
-		const double Dist = FMath::Max(FMath::Lerp(3.4, 2.4, E) * R.BodyLength, 0.15);
+		const double El = FMath::DegreesToRadians(FMath::Lerp(10.0, 20.0, E));
+		// Frame the whole machine as it stands (its mesh bounds: a wrench may be up on end, pliers
+		// splayed), not just its body length from the root.
+		double Rad = 0.5 * R.BodyLength;
 		Look = FVector(Root.X, Root.Y, 0.45 * R.BodyLength * WgpCoords::CmPerM);
+		if (R.Visual)
+		{
+			const FBox Bx = R.Visual->GetComponentsBoundingBox(true);
+			if (Bx.IsValid)
+			{
+				Look = Bx.GetCenter();
+				Rad = FMath::Max(Rad, Bx.GetExtent().Size() / WgpCoords::CmPerM);
+			}
+		}
+		const double Dist = FMath::Max(FMath::Max(FMath::Lerp(3.4, 2.4, E) * R.BodyLength, FMath::Lerp(3.6, 2.8, E) * Rad), 0.15);
 		Eye = Look + WgpCoords::Dir(FMath::Cos(El) * FMath::Cos(Az), FMath::Cos(El) * FMath::Sin(Az), FMath::Sin(El)) * Dist * WgpCoords::CmPerM;
 	};
 	const int32 N = Racers.Num();
@@ -1468,6 +2145,9 @@ void AWgpRace::BuildLighting()
 	const double From = Oval.bStraight ? -3.0 * CourseBl - GridDepth : 0.0;
 	const double To = Oval.bStraight ? L + 4.0 * CourseBl : L;
 	static UStaticMesh* Cube = WgpMat::Shape(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	// The circuit races on a blazing midsummer day (the game mode puts the sun high): no
+	// floodlight beams, a hot bright grade with glare, and heat haze over the far track.
+	const bool bSummer = false;  // every course races at night under floodlights (the summer-day look is kept, off)
 
 	// Post process: warm highlights, cool shadows, bloom, a little lens flare, grain, vignette.
 	{
@@ -1479,6 +2159,17 @@ void AWgpRace::BuildLighting()
 		S.BloomIntensity = 1.1f;
 		S.bOverride_AutoExposureBias = true;
 		S.AutoExposureBias = Oval.bStraight ? -0.6f : -0.2f;
+		// Meter on the brighter part of the picture (the lit track and machines): the stands
+		// round the course fill much of the frame with dark, which would otherwise push the
+		// exposure up until the machines burn out to white.
+		S.bOverride_AutoExposureSpeedUp = true;
+		S.AutoExposureSpeedUp = 5.f;
+		S.bOverride_AutoExposureSpeedDown = true;
+		S.AutoExposureSpeedDown = 5.f;
+		S.bOverride_AutoExposureLowPercent = true;
+		S.AutoExposureLowPercent = 70.f;
+		S.bOverride_AutoExposureHighPercent = true;
+		S.AutoExposureHighPercent = 98.f;
 		S.bOverride_ColorSaturation = true;
 		S.ColorSaturation = FVector4(1.12, 1.08, 1.0, 1.0);
 		S.bOverride_ColorContrast = true;
@@ -1497,6 +2188,36 @@ void AWgpRace::BuildLighting()
 		S.SceneFringeIntensity = 0.6f;
 		S.bOverride_MotionBlurAmount = true;
 		S.MotionBlurAmount = 0.25f;
+		if (bSummer)
+		{
+			S.BloomIntensity = 1.4f;
+			S.AutoExposureBias = 0.6f;  // a bright summer day
+			S.ColorSaturation = FVector4(1.05, 1.1, 1.22, 1.0);
+			S.ColorContrast = FVector4(1.1, 1.1, 1.1, 1.0);
+			S.ColorGainHighlights = FVector4(1.1, 1.04, 0.9, 1.0);
+			S.ColorGammaShadows = FVector4(0.96, 0.98, 1.06, 1.0);
+			S.VignetteIntensity = 0.35f;
+			S.LensFlareIntensity = 0.f;  // its ghosts flicker as glints come and go
+			S.FilmGrainIntensity = 0.04f;
+			S.SceneFringeIntensity = 0.25f;
+			S.BloomIntensity = 0.8f;
+			S.MotionBlurAmount = 0.1f;
+			// Heat haze (/Game/WeirdGP/M_WgpHeatHaze, Scripts/make_heat_haze.py): shimmer from a
+			// few half widths out, full by twenty.
+			if (UMaterialInterface* Haze = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/WeirdGP/M_WgpHeatHaze.M_WgpHeatHaze"), nullptr, LOAD_NoWarn | LOAD_Quiet))
+			{
+				UMaterialInstanceDynamic* MI = UMaterialInstanceDynamic::Create(Haze, this);
+				// The hot ground shimmers: from just past the machines, strong over the far track.
+				MI->SetScalarParameterValue(TEXT("Near"), float(1.5 * W * Cm));
+				MI->SetScalarParameterValue(TEXT("Far"), float(10.0 * W * Cm));
+				MI->SetScalarParameterValue(TEXT("Strength"), 0.0045f);
+				S.WeightedBlendables.Array.Add(FWeightedBlendable(1.f, MI));
+			}
+			else
+			{
+				UE_LOG(LogWgp, Warning, TEXT("/Game/WeirdGP/M_WgpHeatHaze not found (run Scripts/make_heat_haze.py): no heat haze"));
+			}
+		}
 		PP->RegisterComponent();
 	}
 	// Haze: volumetric fog, so the floodlights draw beams.
@@ -1512,53 +2233,102 @@ void AWgpRace::BuildLighting()
 		Fog->SetVolumetricFog(true);
 		Fog->SetVolumetricFogScatteringDistribution(0.6f);
 		Fog->SetVolumetricFogExtinctionScale(3.f);
-		Fog->SetVolumetricFogDistance(float(FMath::Max(40.0 * W, 6.0) * Cm));
+		Fog->SetVolumetricFogDistance(float(80.0 * Cm));  // the same haze on every course
+		if (bSummer)
+		{
+			// A thin, pale summer haze towards the horizon.
+			Fog->SetFogDensity(0.0015f);
+			Fog->SetFogMaxOpacity(0.35f);
+			Fog->SetFogInscatteringColor(FLinearColor(0.45f, 0.58f, 0.75f));
+			Fog->SetDirectionalInscatteringColor(FLinearColor(0.6f, 0.5f, 0.35f));
+			Fog->SetVolumetricFog(false);
+		}
 		Fog->RegisterComponent();
+		if (bSummer)
+		{
+			// Bounce light off a bright summer ground and sky: a soft fill from the far side so
+			// the shadows are not black.
+			UDirectionalLightComponent* Fill = NewObject<UDirectionalLightComponent>(this);
+			Fill->SetupAttachment(RootComponent);
+			Fill->SetMobility(EComponentMobility::Movable);
+			Fill->SetWorldRotation(FRotator(-25.f, -75.f, 0.f));
+			Fill->SetIntensity(9.f);
+			Fill->SetLightColor(FLinearColor(0.75f, 0.85f, 1.f));
+			Fill->SetCastShadows(false);
+			Fill->SetAtmosphereSunLight(false);
+			Fill->ForwardShadingPriority = -1;  // the sun stays the main light
+			Fill->SetSpecularScale(0.f);        // light only: no second glint on glossy machines
+			Fill->RegisterComponent();
+		}
 	}
 
 	// Floodlight towers outside the barriers (the oval: on the outside of the loop).
 	{
 		UMaterialInterface* Pole = WgpMat::Make(this, FLinearColor(0.05f, 0.05f, 0.06f), nullptr, 0.4);
-		UMaterialInterface* Lamp = WgpMat::MakeGlow(this, FLinearColor(1.f, 0.9f, 0.75f), 30.f);
+		UMaterialInterface* Lamp = bSummer ? WgpMat::Make(this, FLinearColor(0.75f, 0.75f, 0.72f), nullptr, 0.2) : WgpMat::MakeGlow(this, FLinearColor(1.f, 0.9f, 0.75f), 30.f);
 		// The straight keeps the towers as far apart as on one lap's length (6 per lap); only
 		// every fourth one casts shadows there, to keep the cost down.
-		const int32 Towers = Oval.bStraight ? 6 * StraightLaps : 6;
-		const double Ht = 3.2 * W;
+		// The circuit at night: a tower every few half widths, so no stretch of it is dark.
+		// Every course is lit the same way: a real-size tower every 2.5 SceneU (5.6 m) along the
+		// track, whatever its length, each pool as bright.
+		// A wide road gets taller towers, so each pool still spans it.
+		const int32 Towers = FMath::Clamp(int32((To - From) / (2.5 * SceneU)), 6, 128);
+		const double Ht = FMath::Max(3.2 * SceneU, 2.0 * W);
 		for (int32 K = 0; K < Towers; ++K)
 		{
 			const double S = From + (To - From) * (K + 0.5) / Towers;
 			const FVector2D C = Oval.Point(S), Tg = Oval.Tangent(S), Nn(-Tg.Y, Tg.X);
-			const double Side = Oval.bStraight ? (K % 2 ? 1.0 : -1.0) : -1.0;  // oval: outside (right of travel)
-			const double Off = (Side > 0 ? InnerEdge : W + WallGap) + 0.5 * W;
+			double Side = Oval.bStraight ? (K % 2 ? 1.0 : -1.0) : -1.0;  // oval: outside (right of travel)
+			if (Oval.bCircuit)
+			{
+				// Straights: alternate sides, so the pools from both sides overlap and no stretch is
+				// dark. Bends: the outside of the nearest one (a right-hander's outside is on the left).
+				Side = K % 2 ? 1.0 : -1.0;
+				for (const FWgpOval::FCorner& Cn : Oval.Corners())
+				{
+					if (S >= Cn.From - 2.0 * W && S < Cn.To + 2.0 * W)
+					{
+						Side = -Cn.Turn;
+						break;
+					}
+				}
+			}
+			const double Off = (Side > 0 ? InnerEdge : W + WallGap) + 0.5 * FMath::Min(W, SceneU);
 			const FVector2D Base = C + Nn * Side * Off;
 			const FVector2D Aim2 = C - Nn * Side * 0.2 * W;
 			const FVector Head = WgpCoords::Pos(Base, Ht);
 			const FVector Aim = WgpCoords::Pos(Aim2, 0.0);
 			const FRotator Look = (Aim - Head).Rotation();
-			const double Post = 0.07 * W;
-			AddProp(Cube, FTransform(FRotator::ZeroRotator, WgpCoords::Pos(Base, Ht / 2), FVector(Post, Post, Ht) * Cm / 100.0), Pole);
+			const double Post = 0.07 * SceneU;
+			AddProp(Cube, FTransform(FRotator::ZeroRotator, WgpCoords::Pos(Base, Ht / 2), FVector(Post, Post, Ht) * Cm / 100.0), Pole, false);  // a pole's shadow is a long straight line across the road
 			// Lamp bank: a bright panel facing the track.
-			AddProp(Cube, FTransform(FRotator(Look.Pitch + 90.0, Look.Yaw, 0.0), Head, FVector(0.5 * W, 0.04 * W, 0.28 * W) * Cm / 100.0), Lamp, false);
+			AddProp(Cube, FTransform(FRotator(Look.Pitch + 90.0, Look.Yaw, 0.0), Head, FVector(0.5 * SceneU, 0.04 * SceneU, 0.28 * SceneU) * Cm / 100.0), Lamp, false);
 
+			if (bSummer)
+			{
+				continue;  // daytime: the towers stand, unlit
+			}
 			USpotLightComponent* Spot = NewObject<USpotLightComponent>(this);
 			Spot->SetupAttachment(RootComponent);
 			Spot->SetMobility(EComponentMobility::Movable);
-			Spot->SetWorldLocationAndRotation(Head - Look.Vector() * 0.05 * W * Cm, Look);
+			Spot->SetWorldLocationAndRotation(Head - Look.Vector() * 0.05 * SceneU * Cm, Look);
 			const double D = (Aim - Head).Size() / Cm;  // metres
 			Spot->SetIntensityUnits(ELightUnits::Candelas);
 			// The straight is lit from both sides, so its pools overlap: dimmer there.
-			Spot->SetIntensity(float((Oval.bStraight ? 12.0 : 30.0) * D * D));
+			Spot->SetIntensity(float(22.0 * D * D));
 			Spot->SetLightColor(FLinearColor(1.f, 0.9f, 0.78f));
 			Spot->SetAttenuationRadius(float(3.5 * D * Cm));
-			Spot->SetInnerConeAngle(22.f);
-			Spot->SetOuterConeAngle(42.f);
-			Spot->SetSourceRadius(float(0.2 * W * Cm));
-			Spot->SetVolumetricScatteringIntensity(2.5f);
-			Spot->SetCastShadows(Oval.bStraight ? K % 4 == 0 : K % 2 == 0);
+			// Wide enough that neighbouring pools overlap along the track and across a wide road.
+			Spot->SetInnerConeAngle(30.f);
+			Spot->SetOuterConeAngle(50.f);
+			Spot->SetSourceRadius(float(0.2 * SceneU * Cm));
+			Spot->SetVolumetricScatteringIntensity(0.8f);  // many towers: light beams, not a milky fog
+			Spot->SetCastShadows(K % 6 == 0);
 			Spot->RegisterComponent();
 		}
 	}
-	// Red glow under the start gate.
+	// Red glow under the start gate (not in daylight).
+	if (!bSummer)
 	{
 		const FVector2D P = Oval.Point(0.0);
 		UPointLightComponent* Pt = NewObject<UPointLightComponent>(this);
@@ -1571,6 +2341,29 @@ void AWgpRace::BuildLighting()
 		Pt->SetAttenuationRadius(float(4.0 * W * Cm));
 		Pt->SetCastShadows(false);
 		Pt->RegisterComponent();
+		// The gate lit up: white floods from the track on both sides onto its sign and posts.
+		const FVector2D Tg = Oval.Tangent(0.0);
+		const FVector Sign = WgpCoords::Pos(P, 1.1 * W);
+		for (double Dir : {-1.0, 1.0})
+		{
+			// Level with the sign and a narrow beam, so none of it lands on the track (a source low
+			// on a small course left a hot patch on the road in front of the grid).
+			const FVector Src = WgpCoords::Pos(P + Tg * Dir * 2.2 * W, 0.95 * W);
+			USpotLightComponent* GateSpot = NewObject<USpotLightComponent>(this);
+			GateSpot->SetupAttachment(RootComponent);
+			GateSpot->SetMobility(EComponentMobility::Movable);
+			GateSpot->SetWorldLocationAndRotation(Src, (Sign - Src).Rotation());
+			const double Dm = (Sign - Src).Size() / Cm;
+			GateSpot->SetIntensityUnits(ELightUnits::Candelas);
+			GateSpot->SetIntensity(float(4.0 * Dm * Dm));
+			GateSpot->SetVolumetricScatteringIntensity(0.f);
+			GateSpot->SetLightColor(FLinearColor(1.f, 0.95f, 0.9f));
+			GateSpot->SetAttenuationRadius(float(3.0 * Dm * Cm));
+			GateSpot->SetInnerConeAngle(12.f);
+			GateSpot->SetOuterConeAngle(22.f);
+			GateSpot->SetCastShadows(false);
+			GateSpot->RegisterComponent();
+		}
 	}
 
 	// LED strips on top of the barriers, and cat's-eyes along both edges of the track.
@@ -1579,7 +2372,7 @@ void AWgpRace::BuildLighting()
 		TArray<int32> T;
 		TArray<FVector> VE;
 		TArray<int32> TE;
-		const int32 Segs = Oval.bStraight ? 64 * StraightLaps : 240;
+		const int32 Segs = Oval.bStraight ? 64 * StraightLaps : Oval.bCircuit ? 720 : 240;
 		auto Strip = [&](double Off) {
 			for (int32 I = 0; I < Segs; ++I)
 			{

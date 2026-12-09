@@ -33,6 +33,17 @@
 #include "UnrealClient.h"
 #include "Widgets/SWeakWidget.h"
 
+namespace
+{
+	// -WgpAutoFollowAt=<s>: when the watch autotest takes watch_follow (later = into the race).
+	double AutoFollowAt()
+	{
+		double At = 5.0;
+		FParse::Value(FCommandLine::Get(), TEXT("WgpAutoFollowAt="), At);
+		return At;
+	}
+}
+
 AWgpGameMode::AWgpGameMode()
 {
 	DefaultPawnClass = nullptr;
@@ -79,7 +90,7 @@ void AWgpGameMode::AutoStep()
 	switch (AutoStage)
 	{
 	case 0:  // title screen with the sidecar connected
-		if (Sim && Sim->EnsureConnected() && InStage > 2.0)
+		if (Sim && Sim->EnsureConnected() && InStage > 2.0 && (!Menu || Menu->IsTitleSettled() || InStage > 15.0))
 		{
 			// Gamepad check: the first button must hold focus, and d-pad down / up must move it.
 			FSlateApplication& App = FSlateApplication::Get();
@@ -131,6 +142,7 @@ void AWgpGameMode::AutoStep()
 		FWgpRaceSetup Setup;
 		Setup.Mode = EWgpMode::Stoic;
 		Setup.bStraight = FParse::Param(FCommandLine::Get(), TEXT("WgpAutoStraight"));
+		Setup.bCircuit = !Setup.bStraight && FParse::Param(FCommandLine::Get(), TEXT("WgpAutoCircuit"));
 		FString Names;
 		if (FParse::Value(FCommandLine::Get(), TEXT("WgpAutoWatch="), Names, false))
 		{
@@ -171,7 +183,7 @@ void AWgpGameMode::AutoStep()
 	case 201:
 	case 203:
 	case 205:
-		if (Race && InStage > (AutoStage == 201 ? 5.0 : 1.5))
+		if (Race && InStage > (AutoStage == 201 ? AutoFollowAt() : 1.5))
 		{
 			const FTransform T = Race->GetWatchCameraTransform();
 			const TCHAR* Shot = AutoStage == 201 ? TEXT("watch_follow") : AutoStage == 203 ? TEXT("watch_orbit") : TEXT("watch_free");
@@ -206,6 +218,56 @@ void AWgpGameMode::AutoStep()
 	{
 		double Secs = 0.0;  // -WgpAutoWatchSecs=<s>: keep the race going this long
 		FParse::Value(FCommandLine::Get(), TEXT("WgpAutoWatchSecs="), Secs);
+		// -WgpAutoTrackTour=<n>: before the end, n close-ups of the road evenly round the lap
+		// (WgpAuto_track_<k>.png), each held 0.8 s so the exposure settles before the shot.
+		int32 Tour = 0;
+		if (Race && Secs > 2.0 && MenuCamera && FParse::Value(FCommandLine::Get(), TEXT("WgpAutoTrackTour="), Tour) && Tour > 0)
+		{
+			const double T0 = Secs - 2.0 - 0.8 * Tour, Tn = Race->GetRaceTime() - T0;
+			const int32 K = FMath::FloorToInt(Tn / 0.8);
+			if (Tn >= 0.0 && K < Tour)
+			{
+				const FWgpOval& Ov = Race->GetOval();
+				const double S = (K + 0.5) / Tour * Ov.Length, Hm = 1.2 * Ov.HalfWidth + 0.5;
+				const FVector2D P = Ov.Point(S), T = Ov.Tangent(S);
+				const FVector Eye = WgpCoords::Pos(P - T * 0.9 * Hm, Hm);
+				MenuCamera->SetActorLocationAndRotation(Eye, (WgpCoords::Pos(P + T * 0.6 * Hm, 0.0) - Eye).Rotation());
+				if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0))
+				{
+					PC->SetViewTarget(MenuCamera);
+				}
+				if (Tn - K * 0.8 > 0.6 && AutoTourDone < K)
+				{
+					AutoShot(FString::Printf(TEXT("track_%d"), K));
+					AutoTourDone = K;
+				}
+			}
+		}
+		// -WgpAutoAerial: the last 2 s (and the watch_end shot) from high above the course.
+		if (Race && Secs > 2.0 && Race->GetRaceTime() >= Secs - 2.0 && MenuCamera && FParse::Param(FCommandLine::Get(), TEXT("WgpAutoAerial")))
+		{
+			const FVector2D Ex = Race->GetOval().Extent() + FVector2D(5.0 * Race->GetOval().HalfWidth);
+			double Near = 1.25;  // -WgpAutoAerialScale=<k>: smaller = closer over the course
+			FParse::Value(FCommandLine::Get(), TEXT("WgpAutoAerialScale="), Near);
+			const double H = Near * FMath::Max(Ex.X, Ex.Y * 16.0 / 9.0) * WgpCoords::CmPerM;
+			MenuCamera->SetActorLocationAndRotation(FVector(0.0, -0.75 * H, 0.95 * H), FRotator(-52.0, 90.0, 0.0));
+			// -WgpAutoTrackShot=<fraction of the lap>: instead, close over the road there, looking
+			// down along it (to check the road surface).
+			double At = -1.0;
+			if (FParse::Value(FCommandLine::Get(), TEXT("WgpAutoTrackShot="), At) && At >= 0.0)
+			{
+				const FWgpOval& Ov = Race->GetOval();
+				const double S = At * Ov.Length, Hm = 1.2 * Ov.HalfWidth + 0.5;
+				const FVector2D P = Ov.Point(S), T = Ov.Tangent(S);
+				const FVector Eye = WgpCoords::Pos(P - T * 0.9 * Hm, Hm);
+				const FVector Target = WgpCoords::Pos(P + T * 0.6 * Hm, 0.0);
+				MenuCamera->SetActorLocationAndRotation(Eye, (Target - Eye).Rotation());
+			}
+			if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0))
+			{
+				PC->SetViewTarget(MenuCamera);
+			}
+		}
 		// The FINISH banner shortly after the first machine is in, and the results once all are.
 		if (Race && AutoSub == 0 && Race->GetRacers().ContainsByPredicate([](const FWgpRacer& X) { return X.bFinished; }))
 		{
@@ -241,7 +303,7 @@ void AWgpGameMode::AutoStep()
 			}
 			if (Race)
 			{
-				UE_LOG(LogWgp, Display, TEXT("autotest: course %s length=%.2f m, race time %.1f s"), Race->GetOval().bStraight ? TEXT("straight") : TEXT("oval"), Race->GetOval().Length, Race->GetRaceTime());
+				UE_LOG(LogWgp, Display, TEXT("autotest: course %s length=%.2f m, race time %.1f s"), Race->GetOval().bStraight ? TEXT("straight") : Race->GetOval().bCircuit ? TEXT("circuit") : TEXT("oval"), Race->GetOval().Length, Race->GetRaceTime());
 				for (const FWgpRacer& R : Race->GetRacers())
 				{
 					UE_LOG(LogWgp, Display, TEXT("autotest: racer %s (%s) laps=%d progress=%.2f m finished=%d time=%.2f dev=%.2f up=%.2f respawns=%d"), *R.Name, *R.Setup.Entry.Base,
@@ -534,6 +596,7 @@ void AWgpGameMode::AutoStep()
 		Setup.Mode = EWgpMode::ArcadeSingle;
 		Setup.NumHumans = 1;
 		Setup.bStraight = FParse::Param(FCommandLine::Get(), TEXT("WgpAutoStraight"));
+		Setup.bCircuit = !Setup.bStraight && FParse::Param(FCommandLine::Get(), TEXT("WgpAutoCircuit"));
 		FWgpRacerSetup& P = Setup.Racers.AddDefaulted_GetRef();
 		P.Entry = *Pick;
 		P.bHuman = true;
@@ -669,24 +732,72 @@ void AWgpGameMode::SetShowroomMood(bool bOn)
 
 void AWgpGameMode::SetRaceMood()
 {
-	// Dusk: the sun just above the horizon, orange; the sky turns to sunset by itself.
+	// The circuit: a blazing midsummer day, the sun high and white off to the side of the
+	// main straight (glaring into the follow shots that face it). Elsewhere: dusk, the sun just above
+	// the horizon, orange; the sky turns to sunset by itself.
+	const bool bSummer = false;  // every course races at night, as WgpRace::BuildLighting
 	if (Sun)
 	{
 		if (UDirectionalLightComponent* L = Cast<UDirectionalLightComponent>(Sun->GetLightComponent()))
 		{
-			L->SetIntensity(1.2f);
-			L->SetLightColor(FLinearColor(1.f, 0.62f, 0.38f));
+			L->SetIntensity(bSummer ? 8.f : 1.2f);
+			L->SetLightColor(bSummer ? FLinearColor(1.f, 0.95f, 0.85f) : FLinearColor(1.f, 0.62f, 0.38f));
 		}
-		Sun->SetActorRotation(FRotator(-7.f, -150.f, 0.f));
+		FRotator SunRot(-7.f, -150.f, 0.f);
+		if (bSummer)
+		{
+			// High, and shining straight down the main straight from behind the grid (square to the
+			// start gate, its shadow symmetric): the shadow falls ahead of the line, not on the machines.
+			const FVector2D T0 = Race->GetOval().Tangent(0.0);
+			SunRot = FRotator(-62.f, float(WgpCoords::Dir(T0.X, T0.Y, 0.0).Rotation().Yaw), 0.f);
+		}
+		Sun->SetActorRotation(SunRot);
 	}
 	if (SkyLight && SkyLight->GetLightComponent())
 	{
-		SkyLight->GetLightComponent()->SetIntensity(0.35f);
+		SkyLight->GetLightComponent()->SetIntensity(bSummer ? 4.5f : 0.35f);  // summer: shadows stay readable
 	}
+}
+
+bool AWgpGameMode::StartDemo(const FWgpEntry& Machine)
+{
+	CloseShowroom();  // the sim runs one set of machines at a time
+	EndRace();
+	FWgpRaceSetup Setup;
+	Setup.Mode = EWgpMode::Stoic;
+	Setup.bCircuit = true;
+	Setup.bDemo = true;
+	Setup.Racers.AddDefaulted_GetRef().Entry = Machine;
+	FActorSpawnParameters SP;
+	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	Race = GetWorld()->SpawnActor<AWgpRace>(AWgpRace::StaticClass(), FTransform::Identity, SP);
+	FString Error;
+	if (!Race->Begin(Setup, Error))
+	{
+		UE_LOG(LogWgp, Warning, TEXT("title: demo run could not start: %s"), *Error);
+		EndRace();
+		return false;
+	}
+	SetShowroomMood(true);  // the stage is lit by its own lights, as in the showroom
+	return true;
+}
+
+void AWgpGameMode::EndDemo()
+{
+	if (Race && Race->GetSetup().bDemo)
+	{
+		EndRace();
+	}
+}
+
+bool AWgpGameMode::IsDemoShowing() const
+{
+	return Race && Race->GetSetup().bDemo && Race->GetPhase() == EWgpRacePhase::Running && Race->GetRaceTime() > 0.4;
 }
 
 AWgpShowroom* AWgpGameMode::OpenShowroom(const TArray<FWgpEntry>& Machines, FString& OutError)
 {
+	EndDemo();
 	if (Showroom)
 	{
 		// Same machines in the same order: keep it (the menu comes back to it after a pick).

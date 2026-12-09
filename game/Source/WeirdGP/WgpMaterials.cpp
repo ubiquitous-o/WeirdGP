@@ -400,3 +400,31 @@ UStaticMesh* WgpMat::Shape(const TCHAR* Path)
 	Cache.Add(Path, M);
 	return M;
 }
+
+UMaterialInstanceDynamic* WgpMat::MakeSurface(UObject* Outer, UTexture* Base, UTexture* Detail, double NormalStrength, double RoughLo, double RoughHi)
+{
+	static TWeakObjectPtr<UMaterialInterface> Surface;
+	if (!Surface.IsValid())
+	{
+		Surface = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/WeirdGP/M_WgpSurface.M_WgpSurface"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	}
+	if (!Surface.IsValid())
+	{
+		UE_LOG(LogWgp, Warning, TEXT("/Game/WeirdGP/M_WgpSurface not found (run Scripts/make_surface_material.py): flat surface"));
+		return Make(Outer, FLinearColor::White, Base, 0.5 * (RoughLo + RoughHi));
+	}
+	UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(Surface.Get(), Outer);
+	M->SetVectorParameterValue(TEXT("BaseColor"), FLinearColor::White);
+	if (Base)
+	{
+		M->SetTextureParameterValue(TEXT("BaseColorTex"), Base);
+	}
+	if (Detail)
+	{
+		M->SetTextureParameterValue(TEXT("DetailTex"), Detail);
+	}
+	M->SetScalarParameterValue(TEXT("NormalStrength"), float(NormalStrength));
+	M->SetScalarParameterValue(TEXT("RoughLo"), float(RoughLo));
+	M->SetScalarParameterValue(TEXT("RoughHi"), float(RoughHi));
+	return M;
+}

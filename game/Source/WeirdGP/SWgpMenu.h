@@ -34,6 +34,8 @@ public:
 	/** Focus the first button now and once more on the next frame (after deferred input-mode focus). */
 	void FocusFirst();
 	TSharedPtr<SWidget> GetFirstFocus() const { return FirstFocus; }
+	/** The title's featured machine is on stage (or there will be none). */
+	bool IsTitleSettled() const;
 
 	virtual bool SupportsKeyboardFocus() const override { return true; }
 	/** Focus that lands on the menu itself is passed to the first button, so the d-pad has somewhere to start. */
@@ -59,6 +61,12 @@ private:
 	int32 TitleSel = 0;
 	double TitleStart = 0.0, TitleSelTime = -10.0, TitlePickTime = -10.0;
 	double WipeStart = -10.0;
+	// Title: one machine, picked at random, turning on a pedestal behind the menu.
+	void OpenTitleFeature();
+	bool HasTitleFeature() const;  // its mesh is on stage
+	TOptional<FWgpEntry> TitleFeature;
+	bool bTitleFeatureTried = false;
+	double TitleFeatureAt = -10.0;  // Now() when its mesh appeared
 	TSharedPtr<SBox> WipeLayer;
 	void ShowGarage();
 	bool SelectKey(const FKey& Key);
@@ -108,6 +116,7 @@ private:
 	int32 Picking = 0;
 	int32 NumNpcs = 2;
 	bool bStraight = false;  // course: oval laps or a straight to a goal
+	bool bCircuit = true;    // course: laps of the winding circuit (the default)
 	TArray<FWgpEntry> Picked;
 	TArray<FWgpEntry> Entries;
 	TArray<FString> StoicPicked;

@@ -29,7 +29,6 @@ namespace
 	constexpr double PopS = 0.45;          // a machine grows in when its mesh arrives
 	// Where the focused machine sits on screen and how much of it it may fill: the spec card
 	// covers the right, the name plate the bottom left (SWgpMenu::BuildSelectOverlay).
-	constexpr double ScreenX = 0.45, ScreenY = 0.40;  // centre, from the left / top
 	constexpr double FillX = 0.42, FillY = 0.40;      // half extent / half screen
 
 	const FLinearColor Red(1.0f, 0.02f, 0.03f);
@@ -584,6 +583,7 @@ void AWgpShowroom::Place(double Alpha, float DeltaSeconds)
 		const double Aspect = ViewAspect();
 		double WantDist, WantElev;
 		Frame(F.Rxy, F.Height, Aspect, WantDist, WantElev);
+		WantDist /= FMath::Max(FrameScale, 0.1);  // smaller on screen: further away
 		const FVector Target = FocusPed + FVector(0, 0, PedestalTop(F) + 0.5 * F.Height);
 		const double K = DeltaSeconds > 0.f && bCamInit ? 1.0 - FMath::Exp(-5.0 * DeltaSeconds) : 1.0;
 		CamTarget += (Target - CamTarget) * K;

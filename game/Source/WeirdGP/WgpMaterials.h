@@ -37,6 +37,12 @@ namespace WgpMat
 	UTexture2D* Checker(const FColor& A, const FColor& B);
 	/** Glowing, unlit (/Game/WeirdGP/M_WgpGlow): Color x Strength. Opaque Make() if missing. */
 	UMaterialInstanceDynamic* MakeGlow(UObject* Outer, const FLinearColor& Color, double Strength = 4.0);
+	/**
+	 * Ground surface with bumps (/Game/WeirdGP/M_WgpSurface, Scripts/make_surface_material.py):
+	 * Base colour texture, and Detail = normal X, Y in R, G and roughness (RoughLo..RoughHi) in B,
+	 * all sRGB-encoded. Make() with Base if the material is missing.
+	 */
+	UMaterialInstanceDynamic* MakeSurface(UObject* Outer, UTexture* Base, UTexture* Detail, double NormalStrength, double RoughLo, double RoughHi);
 	/** Size x Size texture from a pixel function (wraps, bilinear, with mips). */
 	UTexture2D* Generate(int32 Size, TFunctionRef<FColor(int32 X, int32 Y)> Pixel, bool bSRGB = true);
 	/** Tileable value noise in [0, 1], Cells cells across, Octaves layers. */

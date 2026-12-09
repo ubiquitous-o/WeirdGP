@@ -155,6 +155,10 @@ void SWgpMenu::SetScreen(EScreen S, const FString& Title, TSharedRef<SWidget> Bo
 	{
 		GameMode->CloseShowroom();
 	}
+	if (GameMode.IsValid())
+	{
+		GameMode->EndDemo();
+	}
 	TSharedRef<SVerticalBox> Root = SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 18)
 		[
@@ -431,6 +435,7 @@ void SWgpMenu::StartArcade()
 	FWgpRaceSetup Setup;
 	Setup.Mode = Mode;
 	Setup.bStraight = bStraight;
+	Setup.bCircuit = bCircuit;
 	Setup.NumHumans = Picked.Num();
 	for (int32 I = 0; I < Picked.Num(); ++I)
 	{
@@ -740,7 +745,10 @@ bool SWgpMenu::SelectKey(const FKey& K)
 	}
 	else if (Any({EKeys::C, WgpButtons::Y()}))
 	{
-		bStraight = !bStraight;
+		// Oval -> circuit -> straight -> oval.
+		const bool bWasCircuit = bCircuit;
+		bCircuit = !bStraight && !bCircuit;
+		bStraight = bWasCircuit;
 		PlaySe(false);
 	}
 	else if (Any({EKeys::N, EKeys::Tab, WgpButtons::X()}))
@@ -838,6 +846,7 @@ void SWgpMenu::SelStartStoic()
 	FWgpRaceSetup Setup;
 	Setup.Mode = EWgpMode::Stoic;
 	Setup.bStraight = bStraight;
+	Setup.bCircuit = bCircuit;
 	for (const FString& Run : StoicPicked)
 	{
 		if (const FWgpEntry* E = Entries.FindByPredicate([&Run](const FWgpEntry& X) { return X.Run == Run; }))
@@ -1136,7 +1145,7 @@ TSharedRef<SWidget> SWgpMenu::BuildSelectOverlay()
 				+ SHorizontalBox::Slot().AutoWidth()[Key(TEXT("▲ ▼"), FText::FromString(TEXT("学習版")))]
 				+ SHorizontalBox::Slot().AutoWidth()[Key(TEXT("A / Enter"), Txt([this]() { return bSelStoic ? FString(TEXT("出走に入れる・外す")) : FString(TEXT("決定")); }))]
 				+ SHorizontalBox::Slot().AutoWidth()[Key(TEXT("X / Tab"), Txt([this]() { return bSelStoic ? FString(TEXT("観戦スタート")) : FString::Printf(TEXT("NPC: %d 台"), NumNpcs); }))]
-				+ SHorizontalBox::Slot().AutoWidth()[Key(TEXT("Y / C"), Txt([this]() { return bStraight ? FString(TEXT("コース: 直線")) : FString(TEXT("コース: 楕円")); }))]
+				+ SHorizontalBox::Slot().AutoWidth()[Key(TEXT("Y / C"), Txt([this]() { return FString(bStraight ? TEXT("コース: 直線") : bCircuit ? TEXT("コース: サーキット") : TEXT("コース: 楕円")); }))]
 				+ SHorizontalBox::Slot().AutoWidth()[Key(TEXT("B / Esc"), FText::FromString(TEXT("戻る")))]
 				+ SHorizontalBox::Slot().FillWidth(1.f).HAlign(HAlign_Right).VAlign(VAlign_Center)
 				[
@@ -1224,20 +1233,118 @@ void SWgpMenu::ShowTitle()
 	{
 		GameMode->CloseShowroom();
 	}
+	if (GameMode.IsValid())
+	{
+		GameMode->EndDemo();
+	}
 	TitleStart = Now();
+	TitleFeature.Reset();
+	bTitleFeatureTried = false;
+	TitleFeatureAt = -10.0;
 	Backdrop->SetVisibility(EVisibility::Collapsed);
 	SelectLayer->SetContent(BuildTitle());
 	FocusFirst();
 
-	// Warm up the sidecar connection while the player looks at the title.
-	Timer = RegisterActiveTimer(1.0f, FWidgetActiveTimerDelegate::CreateLambda([this](double, float) {
+	// Warm up the sidecar connection while the player looks at the title; once the logo is
+	// in, put a machine on stage behind it.
+	Timer = RegisterActiveTimer(0.25f, FWidgetActiveTimerDelegate::CreateLambda([this](double, float) {
 		UWgpSimSubsystem* S = Sim();
 		if (S && !S->IsConnected())
 		{
 			S->EnsureConnected();
 		}
+		if (S && S->IsConnected() && !bTitleFeatureTried && Now() - TitleStart > 1.4 && Now() - WipeStart > 0.6)
+		{
+			OpenTitleFeature();
+		}
+		if (TitleFeatureAt < 0.0 && HasTitleFeature())
+		{
+			TitleFeatureAt = Now();
+		}
 		return EActiveTimerReturnType::Continue;
 	}));
+}
+
+void SWgpMenu::OpenTitleFeature()
+{
+	bTitleFeatureTried = true;
+	if (FParse::Param(FCommandLine::Get(), TEXT("WgpNoTitleDemo")))
+	{
+		return;  // -WgpNoTitleDemo: the plain title (tests)
+	}
+	UWgpSimSubsystem* S = Sim();
+	TArray<FWgpEntry> All;
+	FString Error;
+	if (!S || !GameMode.IsValid() || !S->ListEntries(All, Error) || All.Num() == 0)
+	{
+		return;
+	}
+	// The newest run of each machine trained to steer flat out (it laps the circuit; one-joint
+	// machines cannot turn), machines with a ring name first.
+	TMap<FString, FWgpEntry> Newest;
+	for (const FWgpEntry& E : All)
+	{
+		const FString& B = E.Base.IsEmpty() ? E.Run : E.Base;
+		if (!(E.bSteer || B.StartsWith(TEXT("steer_"))) || E.Joints < 2)
+		{
+			continue;
+		}
+		// Only machines whose steer run actually follows a turning heading at a good pace
+		// (lab eval_steer: mean heading error well under 45 deg, several m in 20 s).
+		static const TSet<FString> GoodSteerers = {TEXT("ph_cabinet"), TEXT("sf_ender3"), TEXT("ph_binoculars"), TEXT("ph_toolchest"),
+			TEXT("ph_vice"), TEXT("ph_microscope"), TEXT("sf_turntable")};
+		if (!GoodSteerers.Contains(E.Machine))
+		{
+			continue;
+		}
+		FWgpEntry* Have = Newest.Find(E.Machine);
+		if (!Have || E.Mtime > Have->Mtime)
+		{
+			Newest.Add(E.Machine, E);
+		}
+	}
+	TArray<FWgpEntry> Pool;
+	for (const TPair<FString, FWgpEntry>& P : Newest)
+	{
+		if (!WgpDisplayName(P.Key).Nick.IsEmpty())
+		{
+			Pool.Add(P.Value);
+		}
+	}
+	if (Pool.Num() == 0)
+	{
+		Newest.GenerateValueArray(Pool);
+	}
+	if (Pool.Num() == 0)
+	{
+		UE_LOG(LogWgp, Display, TEXT("title: no machine that can lap the circuit (%d entries)"), All.Num());
+		return;
+	}
+	FString Forced;  // -WgpTitleMachine=<machine>: always this one (screenshots)
+	FParse::Value(FCommandLine::Get(), TEXT("WgpTitleMachine="), Forced);
+	const FWgpEntry* Pick = Forced.IsEmpty() ? nullptr : Pool.FindByPredicate([&Forced](const FWgpEntry& E) { return E.Machine == Forced || E.Machine.EndsWith(TEXT("_") + Forced); });
+	const FWgpEntry E = Pick ? *Pick : Pool[FMath::RandRange(0, Pool.Num() - 1)];
+	if (!GameMode->StartDemo(E))
+	{
+		UE_LOG(LogWgp, Warning, TEXT("title: no featured machine"));
+		return;
+	}
+	TitleFeature = E;
+	UE_LOG(LogWgp, Display, TEXT("title: featuring %s (%s)"), *E.Machine, *E.Run);
+}
+
+bool SWgpMenu::HasTitleFeature() const
+{
+	return Screen == EScreen::Title && TitleFeature.IsSet() && GameMode.IsValid() && GameMode->IsDemoShowing();
+}
+
+bool SWgpMenu::IsTitleSettled() const
+{
+	if (Screen != EScreen::Title)
+	{
+		return true;
+	}
+	return bTitleFeatureTried && (!TitleFeature.IsSet() || Now() - TitleFeatureAt > 1.0 && TitleFeatureAt > 0.0);
 }
 
 bool SWgpMenu::TitleKey(const FKey& K)
@@ -1442,7 +1549,7 @@ TSharedRef<SWidget> SWgpMenu::BuildTitle()
 	{
 		const double At = TMenu + 0.06 * K;
 		auto Sel = [this, K]() { return TitleSel == K; };
-		Items->AddSlot().AutoHeight().Padding(FMargin(-40.f * K, 0.f, 0.f, 2.f)).HAlign(HAlign_Left)
+		Items->AddSlot().AutoHeight().Padding(FMargin(-34.f * K, 0.f, 0.f, 2.f)).HAlign(HAlign_Left)
 		[
 			SNew(SButton).ButtonStyle(&Bare).ContentPadding(FMargin(0.f))
 			.OnHovered_Lambda([this, K]() { if (TitleSel != K) { TitleSel = K; TitleSelTime = Now(); } })
@@ -1503,51 +1610,140 @@ TSharedRef<SWidget> SWgpMenu::BuildTitle()
 	}
 
 	auto Fade = [T](double At, double Dur) { return [T, At, Dur]() { return FLinearColor(1.f, 1.f, 1.f, FMath::Clamp(float((T() - At) / Dur), 0.f, 1.f)); }; };
+	// The featured machine: 0 until its mesh is on stage, then up to 1. The flat backdrop fades
+	// out with it, so the stage shows through on the right.
+	auto Feat = [this]() { return HasTitleFeature() && TitleFeatureAt > 0.0 ? FMath::Clamp(float((Now() - TitleFeatureAt) / 0.6), 0.f, 1.f) : 0.f; };
+	auto Fe = [this]() -> const FWgpEntry* { return TitleFeature.IsSet() ? &TitleFeature.GetValue() : nullptr; };
+	auto FeName = [Fe]() { const FWgpEntry* E = Fe(); return E ? WgpDisplayName(E->Machine) : FWgpDisplayName(); };
+	auto FeTxt = [](TFunction<FString()> F) { return TAttribute<FText>::CreateLambda([F]() { return FText::FromString(F()); }); };
+	const int32 NItems = TitleItems.Num();
 	return SNew(SOverlay)
-		+ SOverlay::Slot()[SNew(SImage).Image(White).ColorAndOpacity(FLinearColor(0.045f, 0.0f, 0.008f))]
-		+ SOverlay::Slot()[Burst]
-		+ SOverlay::Slot()[Stripes]
-		// Big tilted red band behind the logo, black under it, a white rule.
-		+ SOverlay::Slot().VAlign(VAlign_Center).Padding(FMargin(0.f, 0.f, 0.f, 230.f))
+		+ SOverlay::Slot()[SNew(SImage).Image(White).ColorAndOpacity_Lambda([Feat]() { return FSlateColor(FLinearColor(0.045f, 0.0f, 0.008f, 1.f - Feat())); })]
+		+ SOverlay::Slot()
 		[
-			SNew(SBox).HeightOverride(330.f).RenderTransformPivot(FVector2D(0.5f, 0.5f))
-			.RenderTransform_Lambda([T, ScreenSize]() { return Xf(-7.f, 0.f, FVector2D(-ScreenSize().X * 1.4 * (1.0 - EaseOut(T() / 0.28)), 0.0), 1.3f); })
+			SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("NoBorder")).Padding(0.f)
+			.ColorAndOpacity_Lambda([Feat]() { return FLinearColor(1.f, 1.f, 1.f, 1.f - 0.9f * Feat()); })
+			[Burst]
+		]
+		// Dark diagonal panel on the left, so the menu reads over the stage.
+		+ SOverlay::Slot().HAlign(HAlign_Left)
+		[
+			SNew(SBox).WidthOverride_Lambda([ScreenSize]() { return FOptionalSize(float(ScreenSize().X * 0.56)); })
+			.RenderTransformPivot(FVector2D(1.f, 0.5f))
+			.RenderTransform_Lambda([T]() { return Xf(0.f, -0.18f, FVector2D(-1200.0 * (1.0 - EaseOut(T() / 0.4)), 0.0), 1.f); })
+			[SNew(SImage).Image(White).ColorAndOpacity_Lambda([Feat]() { return FSlateColor(FLinearColor(0.f, 0.f, 0.f, 0.62f * Feat())); })]
+		]
+		// Its red edge.
+		+ SOverlay::Slot().HAlign(HAlign_Left)
+		[
+			SNew(SBox).WidthOverride_Lambda([ScreenSize]() { return FOptionalSize(float(ScreenSize().X * 0.56 + 14.0)); })
+			.RenderTransformPivot(FVector2D(1.f, 0.5f)).RenderTransform(Xf(0.f, -0.18f))
+			[
+				SNew(SBox).HAlign(HAlign_Right)
+				[
+					SNew(SBox).WidthOverride(10.f)
+					[SNew(SImage).Image(White).ColorAndOpacity_Lambda([Feat]() { return FSlateColor(FLinearColor(SRed.R, SRed.G, SRed.B, Feat())); })]
+				]
+			]
+		]
+		+ SOverlay::Slot()[Stripes]
+		// Tilted red band behind the logo, black under it, a white rule: from the left edge to
+		// just past the logo, ends cut on a slant, so the featured machine on the right is clear.
+		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(FMargin(0.f, 0.f, 0.f, 0.f))
+		[
+			SNew(SBox).HeightOverride(250.f).WidthOverride_Lambda([ScreenSize]() { return FOptionalSize(float(ScreenSize().X * 0.54)); }).RenderTransformPivot(FVector2D(0.5f, 0.5f))
+			.RenderTransform_Lambda([T, ScreenSize]() { return Xf(-5.f, -0.35f, FVector2D(-ScreenSize().X * 1.4 * (1.0 - EaseOut(T() / 0.28)), 40.0), 1.3f); })
 			[SNew(SImage).Image(White).ColorAndOpacity(FLinearColor(0.f, 0.f, 0.f, 0.95f))]
 		]
-		+ SOverlay::Slot().VAlign(VAlign_Center).Padding(FMargin(0.f, 0.f, 0.f, 260.f))
+		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top)
 		[
-			SNew(SBox).HeightOverride(250.f).RenderTransformPivot(FVector2D(0.5f, 0.5f))
-			.RenderTransform_Lambda([T, ScreenSize]() { return Xf(-5.f, 0.f, FVector2D(ScreenSize().X * 1.4 * (1.0 - EaseOut((T() - 0.08) / 0.28)), 0.0), 1.3f); })
+			SNew(SBox).HeightOverride(190.f).WidthOverride_Lambda([ScreenSize]() { return FOptionalSize(float(ScreenSize().X * 0.5)); }).RenderTransformPivot(FVector2D(0.5f, 0.5f))
+			.RenderTransform_Lambda([T, ScreenSize]() { return Xf(-4.f, -0.35f, FVector2D(ScreenSize().X * 1.4 * (1.0 - EaseOut((T() - 0.08) / 0.28)), 40.0), 1.3f); })
 			[SNew(SImage).Image(White).ColorAndOpacity(SRed)]
 		]
-		+ SOverlay::Slot().VAlign(VAlign_Center).Padding(FMargin(0.f, 130.f, 0.f, 0.f))
+		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(FMargin(0.f, 290.f, 0.f, 0.f))
 		[
-			SNew(SBox).HeightOverride(10.f).RenderTransformPivot(FVector2D(0.5f, 0.5f))
-			.RenderTransform_Lambda([T, ScreenSize]() { return Xf(-7.f, 0.f, FVector2D(-ScreenSize().X * 1.4 * (1.0 - EaseOut((T() - 0.15) / 0.3)), 0.0), 1.3f); })
+			SNew(SBox).HeightOverride(8.f).WidthOverride_Lambda([ScreenSize]() { return FOptionalSize(float(ScreenSize().X * 0.52)); }).RenderTransformPivot(FVector2D(0.5f, 0.5f))
+			.RenderTransform_Lambda([T, ScreenSize]() { return Xf(-5.f, 0.f, FVector2D(-ScreenSize().X * 1.4 * (1.0 - EaseOut((T() - 0.15) / 0.3)), 0.0), 1.3f); })
 			[SNew(SImage).Image(White).ColorAndOpacity(SWhite)]
 		]
-		// Logotype.
-		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center).Padding(FMargin(0.f, 0.f, 260.f, 250.f))[Logo]
-		// Tag line under the logo.
-		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center).Padding(FMargin(0.f, 120.f, 520.f, 0.f))
+		// Logotype, top left, smaller than the full-screen version.
+		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(FMargin(70.f, 50.f, 0.f, 0.f))
+		[
+			SNew(SBox).RenderTransformPivot(FVector2D(0.f, 0.f)).RenderTransform(Xf(0.f, 0.f, FVector2D::ZeroVector, 0.6f))[Logo]
+		]
+		// Tag line and subtitle under it.
+		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(FMargin(110.f, 262.f, 0.f, 0.f))
 		[
 			SNew(SBorder).BorderImage(White).BorderBackgroundColor(SWhite).Padding(FMargin(18.f, 2.f))
 			.ColorAndOpacity_Lambda(Fade(TGp + 0.2, 0.2))
 			.BorderBackgroundColor_Lambda([Fade, TGp]() { return FSlateColor(Fade(TGp + 0.2, 0.2)()); })
 			.RenderTransformPivot(FVector2D(0.5f, 0.5f))
-			.RenderTransform_Lambda([T, TGp]() { return Xf(-7.f, -0.3f, FVector2D(-300.0 * (1.0 - EaseOut((T() - TGp - 0.2) / 0.25)), 0.0)); })
+			.RenderTransform_Lambda([T, TGp]() { return Xf(-5.f, -0.3f, FVector2D(-300.0 * (1.0 - EaseOut((T() - TGp - 0.2) / 0.25)), 0.0)); })
 			[
-				SNew(STextBlock).Text(FText::FromString(TEXT("エンジンなし！教官なし！常識なし!!!"))).Font(SFont(26)).ColorAndOpacity(FLinearColor::Black)
+				SNew(STextBlock).Text(FText::FromString(TEXT("エンジンなし！教官なし！常識なし!!!"))).Font(SFont(24)).ColorAndOpacity(FLinearColor::Black)
 			]
 		]
-		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center).Padding(FMargin(0.f, 196.f, 600.f, 0.f))
+		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(FMargin(126.f, 318.f, 0.f, 0.f))
 		[
-			SNew(STextBlock).Text(FText::FromString(TEXT("REINFORCEMENT  LEARNING  GRAND  PRIX"))).Font(SFont(18, 2))
+			SNew(STextBlock).Text(FText::FromString(TEXT("REINFORCEMENT  LEARNING  GRAND  PRIX"))).Font(SFont(16, 2))
 			.ColorAndOpacity_Lambda([Fade, TGp]() { return FSlateColor(Fade(TGp + 0.35, 0.3)()); })
-			.RenderTransformPivot(FVector2D(0.5f, 0.5f)).RenderTransform(Xf(-7.f, -0.3f))
+			.RenderTransformPivot(FVector2D(0.5f, 0.5f)).RenderTransform(Xf(-5.f, -0.3f))
 		]
-		// Menu, lower right.
-		+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(FMargin(0.f, 0.f, 140.f, 110.f))[Items]
+		// Menu, lower left.
+		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Bottom).Padding(FMargin(150.f + 34.f * NItems, 0.f, 0.f, 100.f))[Items]
+		// Featured machine card, lower right: slides in when the machine appears.
+		+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(FMargin(0.f, 0.f, 70.f, 92.f))
+		[
+			SNew(SBox)
+			.Visibility_Lambda([Feat]() { return Feat() > 0.f ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
+			.RenderTransformPivot(FVector2D(1.f, 0.5f))
+			.RenderTransform_Lambda([this, Feat]() { return Xf(-3.f, -0.15f, FVector2D(700.0 * (1.0 - EaseOut((Now() - TitleFeatureAt) / 0.35)), 0.0), 0.9f); })
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right)
+				[
+					SNew(SBorder).BorderImage(White).BorderBackgroundColor(SRed).Padding(FMargin(16.f, 0.f))
+					[
+						SNew(STextBlock).Font(SFont(28, 0)).ColorAndOpacity(SWhite).Text(FText::FromString(TEXT("FEATURED MACHINE")))
+					]
+				]
+				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right).Padding(FMargin(0.f, 2.f, 0.f, 0.f))
+				[
+					SNew(STextBlock).Font(SFont(80, 5, FLinearColor::Black)).ColorAndOpacity(SWhite)
+					.Text(FeTxt([FeName]() { return FeName().En; }))
+				]
+				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right).Padding(FMargin(0.f, 2.f, 10.f, 0.f))
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().AutoWidth()
+					[
+						SNew(SBorder).BorderImage(White).BorderBackgroundColor(SWhite).Padding(FMargin(14.f, 1.f))
+						[
+							SNew(STextBlock).Font(SFont(24)).ColorAndOpacity(FLinearColor::Black).Text(FeTxt([FeName]() { return FeName().Ja; }))
+						]
+					]
+					+ SHorizontalBox::Slot().AutoWidth().Padding(FMargin(10.f, 0.f, 0.f, 0.f))
+					[
+						SNew(SBorder).BorderImage(White).BorderBackgroundColor(SRed).Padding(FMargin(14.f, 1.f))
+						.Visibility_Lambda([FeName]() { return FeName().Nick.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible; })
+						[
+							SNew(STextBlock).Font(SFont(24)).ColorAndOpacity(SWhite).Text(FeTxt([FeName]() { return FeName().Nick; }))
+						]
+					]
+				]
+				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right).Padding(FMargin(0.f, 10.f, 20.f, 0.f))
+				[
+					SNew(SBorder).BorderImage(White).BorderBackgroundColor(FLinearColor(0.f, 0.f, 0.f, 0.75f)).Padding(FMargin(14.f, 2.f))
+					[
+						SNew(STextBlock).Font(SFont(17)).ColorAndOpacity(SWhite).Text(FeTxt([Fe]() {
+							const FWgpEntry* E = Fe();
+							return E ? FString::Printf(TEXT("最高速 %.2f m/s　　体長 %.2f m　　関節 %d　　学習 %d 回"), E->SpeedMax, E->BodyLength, E->Joints, E->Iters) : FString();
+						}))
+					]
+				]
+			]
+		]
 		// Status and legend along the bottom.
 		+ SOverlay::Slot().HAlign(HAlign_Fill).VAlign(VAlign_Bottom)
 		[
