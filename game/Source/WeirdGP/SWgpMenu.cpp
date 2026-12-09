@@ -1084,7 +1084,7 @@ TSharedRef<SWidget> SWgpMenu::BuildSelectOverlay()
 							SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(SRed).Padding(FMargin(14.f, 3.f))
 							.RenderTransformPivot(FVector2D(0.5f, 0.5f)).RenderTransform(Xf(0.f, -0.3f))
 							[
-								SNew(STextBlock).Font(SFont(22)).ColorAndOpacity(SWhite).Text(Txt([Cur]() { const FWgpEntry* E = Cur(); return E ? E->Kind() : FString(); }))
+								SNew(STextBlock).Font(SFont(22)).ColorAndOpacity(SWhite).Text(Txt([Cur, Name]() { const FWgpEntry* E = Cur(); const FString N = Name().Nick; return !N.IsEmpty() ? N : E ? E->Kind() : FString(); }))
 							]
 						]
 					]

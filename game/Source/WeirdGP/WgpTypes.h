@@ -94,33 +94,34 @@ struct FWgpDisplayName
 {
 	FString En;
 	FString Ja;
+	FString Nick;  // ring name style epithet, shown on the select screen (empty: the run's kind)
 };
 
 inline FWgpDisplayName WgpDisplayName(const FString& Machine)
 {
 	static const TMap<FString, FWgpDisplayName> Known = {
-		{TEXT("ph_laptop"), {TEXT("LAPTOP"), TEXT("ラップトップ")}},
-		{TEXT("ph_ladder"), {TEXT("LADDER"), TEXT("脚立")}},
-		{TEXT("ph_cabinet"), {TEXT("CABINET"), TEXT("キャビネット")}},
-		{TEXT("ph_stapler"), {TEXT("STAPLER"), TEXT("ホッチキス")}},
-		{TEXT("garage_stapler"), {TEXT("STAPLER G"), TEXT("ホッチキス（ガレージ）")}},
-		{TEXT("ph_desk"), {TEXT("DESK"), TEXT("事務机")}},
-		{TEXT("ph_toolchest"), {TEXT("TOOL CHEST"), TEXT("工具チェスト")}},
-		{TEXT("ph_stove"), {TEXT("STOVE"), TEXT("電気コンロ")}},
-		{TEXT("ph_patio"), {TEXT("PATIO SET"), TEXT("ガーデンチェア")}},
-		{TEXT("ph_toolbox"), {TEXT("TOOLBOX"), TEXT("工具箱")}},
-		{TEXT("ph_vice"), {TEXT("VICE"), TEXT("万力")}},
-		{TEXT("ph_register"), {TEXT("REGISTER"), TEXT("レジスター")}},
-		{TEXT("ph_lighter"), {TEXT("LIGHTER"), TEXT("ライター")}},
-		{TEXT("ph_microscope"), {TEXT("MICROSCOPE"), TEXT("顕微鏡")}},
-		{TEXT("ph_binoculars"), {TEXT("BINOCULARS"), TEXT("双眼鏡")}},
-		{TEXT("ph_wrench"), {TEXT("WRENCH"), TEXT("モンキーレンチ")}},
-		{TEXT("ph_pliers"), {TEXT("PLIERS"), TEXT("ペンチ")}},
-		{TEXT("ph_tgpliers"), {TEXT("GROOVE PLIERS"), TEXT("プライヤー")}},
-		{TEXT("sf_ender3"), {TEXT("ENDER-3"), TEXT("3Dプリンター")}},
-		{TEXT("sf_form3"), {TEXT("FORM 3"), TEXT("光造形プリンター")}},
-		{TEXT("sf_scissors"), {TEXT("SCISSORS"), TEXT("ハサミ")}},
-		{TEXT("sf_turntable"), {TEXT("TURNTABLE"), TEXT("ターンテーブル")}},
+		{TEXT("ph_laptop"), {TEXT("LAPTOP"), TEXT("ラップトップ"), TEXT("折りたたみの頭脳派")}},
+		{TEXT("ph_ladder"), {TEXT("LADDER"), TEXT("脚立"), TEXT("ラダーマッチの申し子")}},
+		{TEXT("ph_cabinet"), {TEXT("CABINET"), TEXT("キャビネット"), TEXT("歩く鉄壁")}},
+		{TEXT("ph_stapler"), {TEXT("STAPLER"), TEXT("ホッチキス"), TEXT("綴じ込みの狂犬")}},
+		{TEXT("garage_stapler"), {TEXT("STAPLER G"), TEXT("ホッチキス（ガレージ）"), TEXT("ガレージ育ちの綴じ込み屋")}},
+		{TEXT("ph_desk"), {TEXT("DESK"), TEXT("事務机"), TEXT("デスクワークの帝王")}},
+		{TEXT("ph_toolchest"), {TEXT("TOOL CHEST"), TEXT("工具チェスト"), TEXT("凶器持ち込みの巨漢")}},
+		{TEXT("ph_stove"), {TEXT("STOVE"), TEXT("電気コンロ"), TEXT("灼熱の鉄板魔人")}},
+		{TEXT("ph_patio"), {TEXT("PATIO SET"), TEXT("ガーデンチェア"), TEXT("庭先のタッグチーム")}},
+		{TEXT("ph_toolbox"), {TEXT("TOOLBOX"), TEXT("工具箱"), TEXT("ガテン系の暴れ箱")}},
+		{TEXT("ph_vice"), {TEXT("VICE"), TEXT("万力"), TEXT("締め技の鬼")}},
+		{TEXT("ph_register"), {TEXT("REGISTER"), TEXT("レジスター"), TEXT("チャリンと鳴る守銭奴")}},
+		{TEXT("ph_lighter"), {TEXT("LIGHTER"), TEXT("ライター"), TEXT("火付け役の小悪魔")}},
+		{TEXT("ph_microscope"), {TEXT("MICROSCOPE"), TEXT("顕微鏡"), TEXT("千倍の眼力")}},
+		{TEXT("ph_binoculars"), {TEXT("BINOCULARS"), TEXT("双眼鏡"), TEXT("双眼の狙撃手")}},
+		{TEXT("ph_wrench"), {TEXT("WRENCH"), TEXT("モンキーレンチ"), TEXT("関節締めの名工")}},
+		{TEXT("ph_pliers"), {TEXT("PLIERS"), TEXT("ペンチ"), TEXT("噛みつき魔")}},
+		{TEXT("ph_tgpliers"), {TEXT("GROOVE PLIERS"), TEXT("プライヤー"), TEXT("万能アゴの喧嘩屋")}},
+		{TEXT("sf_ender3"), {TEXT("ENDER-3"), TEXT("3Dプリンター"), TEXT("一層ずつ這い上がる男")}},
+		{TEXT("sf_form3"), {TEXT("FORM 3"), TEXT("光造形プリンター"), TEXT("紫外線の申し子")}},
+		{TEXT("sf_scissors"), {TEXT("SCISSORS"), TEXT("ハサミ"), TEXT("ハサミ固めの切り裂き魔")}},
+		{TEXT("sf_turntable"), {TEXT("TURNTABLE"), TEXT("ターンテーブル"), TEXT("回転地獄のDJ")}},
 	};
 	if (const FWgpDisplayName* N = Known.Find(Machine))
 	{
@@ -133,7 +134,7 @@ inline FWgpDisplayName WgpDisplayName(const FString& Machine)
 		En.RightChopInline(Us + 1);
 	}
 	En.ReplaceInline(TEXT("_"), TEXT(" "));
-	return {En.ToUpper(), Machine};
+	return {En.ToUpper(), Machine, FString()};
 }
 
 struct FWgpRacerSetup
