@@ -1,6 +1,9 @@
 #include "WgpInput.h"
 
 #include "WeirdGP.h"
+#include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
+#include "Framework/Application/IInputProcessor.h"
 #include "Framework/Application/NavigationConfig.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/PlayerController.h"
@@ -9,6 +12,8 @@
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Parse.h"
+#include "UnrealEngine.h"
+#include "Widgets/SWindow.h"
 
 namespace WgpDebug
 {
@@ -25,6 +30,174 @@ namespace WgpDebug
 	{
 		State() = !State();
 		UE_LOG(LogWgp, Display, TEXT("debug drawing %s"), State() ? TEXT("on") : TEXT("off"));
+	}
+}
+
+namespace WgpFullscreen
+{
+	namespace
+	{
+		TSharedPtr<SWindow> GameWindow()
+		{
+			return GEngine && GEngine->GameViewport ? GEngine->GameViewport->GetWindow() : nullptr;
+		}
+
+		struct FState
+		{
+			FIntPoint WindowedSize = FIntPoint::ZeroValue;  // client size before going fullscreen
+			FVector2D WindowedPos = FVector2D::ZeroVector;  // window position then
+			bool bHaveWindowed = false;
+			int32 RestoreFrames = 0;  // frames left to put the window back where it was
+			bool bStartFullscreen = false;  // go fullscreen as soon as the game window exists
+		};
+		FState& State()
+		{
+			static FState S;
+			return S;
+		}
+
+		class FProcessor : public IInputProcessor
+		{
+		public:
+			virtual void Tick(const float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor> Cursor) override
+			{
+				// The resolution change is applied by the engine a frame later; once the window
+				// is windowed again, move it back to where it was.
+				FState& S = State();
+				if (S.bStartFullscreen)
+				{
+					if (const TSharedPtr<SWindow> W = GameWindow())
+					{
+						S.bStartFullscreen = false;
+						UE_LOG(LogWgp, Display, TEXT("fullscreen: start fullscreen (-windowed or -ResX/-ResY keep the window); window is %s"), *Describe());
+						if (W->GetWindowMode() == EWindowMode::Windowed)
+						{
+							Toggle();
+						}
+					}
+				}
+				if (S.RestoreFrames > 0)
+				{
+					--S.RestoreFrames;
+					const TSharedPtr<SWindow> W = GameWindow();
+					if (W && W->GetWindowMode() == EWindowMode::Windowed)
+					{
+						W->MoveWindowTo(S.WindowedPos);
+						S.RestoreFrames = 0;
+						UE_LOG(LogWgp, Display, TEXT("fullscreen: off, %s"), *Describe());
+					}
+				}
+			}
+			virtual bool HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEvent& E) override
+			{
+				if (E.GetKey() != Key() || E.IsRepeat())
+				{
+					return false;
+				}
+				Toggle();
+				return true;  // nothing else sees it (the viewport's own F11 would toggle again)
+			}
+			virtual bool HandleKeyUpEvent(FSlateApplication& SlateApp, const FKeyEvent& E) override
+			{
+				return E.GetKey() == Key();
+			}
+			virtual const TCHAR* GetDebugName() const override { return TEXT("WgpFullscreen"); }
+		};
+		TSharedPtr<FProcessor>& Processor()
+		{
+			static TSharedPtr<FProcessor> P;
+			return P;
+		}
+	}
+
+	void Install()
+	{
+		if (!FSlateApplication::IsInitialized() || Processor().IsValid())
+		{
+			return;
+		}
+		Processor() = MakeShared<FProcessor>();
+		FSlateApplication::Get().RegisterInputPreProcessor(Processor(), 0);
+
+		// Start fullscreen (borderless), once per run. -windowed or -ResX / -ResY (the autotests)
+		// keep the window; so does play-in-editor. F11 then goes back to the window it opened as.
+		static bool bStarted = false;
+		const TCHAR* Cmd = FCommandLine::Get();
+		int32 Res = 0;
+		const bool bWindowedAsked = FParse::Param(Cmd, TEXT("windowed")) || FParse::Value(Cmd, TEXT("ResX="), Res) || FParse::Value(Cmd, TEXT("ResY="), Res);
+		if (!bStarted && !GIsEditor && !bWindowedAsked)
+		{
+			State().bStartFullscreen = true;  // done in Tick, once the game window is up
+		}
+		bStarted = true;
+	}
+
+	void Uninstall()
+	{
+		if (Processor().IsValid() && FSlateApplication::IsInitialized())
+		{
+			FSlateApplication::Get().UnregisterInputPreProcessor(Processor());
+		}
+		Processor().Reset();
+	}
+
+	bool IsOn()
+	{
+		const TSharedPtr<SWindow> W = GameWindow();
+		return W && W->GetWindowMode() != EWindowMode::Windowed;
+	}
+
+	FString Describe()
+	{
+		const TSharedPtr<SWindow> W = GameWindow();
+		if (!W)
+		{
+			return TEXT("no window");
+		}
+		const EWindowMode::Type M = W->GetWindowMode();
+		const FVector2D Size = W->GetClientSizeInScreen(), Pos = W->GetPositionInScreen();
+		return FString::Printf(TEXT("%s %dx%d at (%d, %d)"),
+			M == EWindowMode::Windowed ? TEXT("windowed") : M == EWindowMode::WindowedFullscreen ? TEXT("borderless fullscreen") : TEXT("fullscreen"),
+			int32(Size.X), int32(Size.Y), int32(Pos.X), int32(Pos.Y));
+	}
+
+	void Toggle()
+	{
+		const TSharedPtr<SWindow> W = GameWindow();
+		if (!W)
+		{
+			return;
+		}
+		FState& S = State();
+		if (W->GetWindowMode() == EWindowMode::Windowed)
+		{
+			const FVector2D Size = W->GetClientSizeInScreen();
+			S.WindowedSize = FIntPoint(FMath::RoundToInt(Size.X), FMath::RoundToInt(Size.Y));
+			S.WindowedPos = W->GetPositionInScreen();
+			S.bHaveWindowed = true;
+			S.RestoreFrames = 0;
+			// Borderless on the monitor the window is on (the size is the monitor's then).
+			FDisplayMetrics DM;
+			FSlateApplication::Get().GetCachedDisplayMetrics(DM);
+			FIntPoint Full(DM.PrimaryDisplayWidth, DM.PrimaryDisplayHeight);
+			const FVector2D Mid = S.WindowedPos + Size * 0.5;
+			for (const FMonitorInfo& Mon : DM.MonitorInfo)
+			{
+				if (Mid.X >= Mon.DisplayRect.Left && Mid.X < Mon.DisplayRect.Right && Mid.Y >= Mon.DisplayRect.Top && Mid.Y < Mon.DisplayRect.Bottom)
+				{
+					Full = FIntPoint(Mon.NativeWidth, Mon.NativeHeight);
+				}
+			}
+			UE_LOG(LogWgp, Display, TEXT("fullscreen: on (requested %dx%d; borderless takes the monitor size), was %s"), Full.X, Full.Y, *Describe());
+			FSystemResolution::RequestResolutionChange(Full.X, Full.Y, EWindowMode::WindowedFullscreen);
+		}
+		else
+		{
+			const FIntPoint Size = S.bHaveWindowed ? S.WindowedSize : FIntPoint(1600, 900);
+			UE_LOG(LogWgp, Display, TEXT("fullscreen: back to windowed %dx%d"), Size.X, Size.Y);
+			FSystemResolution::RequestResolutionChange(Size.X, Size.Y, EWindowMode::Windowed);
+			S.RestoreFrames = S.bHaveWindowed ? 30 : 0;
+		}
 	}
 }
 

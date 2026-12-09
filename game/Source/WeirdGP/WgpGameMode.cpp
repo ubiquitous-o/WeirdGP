@@ -53,12 +53,14 @@ AWgpGameMode::AWgpGameMode()
 void AWgpGameMode::BeginPlay()
 {
 	Super::BeginPlay();
+	WgpFullscreen::Install();
 	SpawnEnvironment();
 	ShowMenu();
 	PlayBgm(EBgm::Menu);
 	if (FParse::Value(FCommandLine::Get(), TEXT("WgpAutoTest="), AutoRun))
 	{
 		FParse::Value(FCommandLine::Get(), TEXT("WgpAutoNpc="), AutoNpcs);
+		FParse::Value(FCommandLine::Get(), TEXT("WgpAutoFullscreen="), AutoFsEvery);
 		UE_LOG(LogWgp, Display, TEXT("autotest: run=%s npcs=%d"), *AutoRun, AutoNpcs);
 		GetWorldTimerManager().SetTimer(AutoTimer, this, &AWgpGameMode::AutoStep, 0.5f, true);
 	}
@@ -85,6 +87,25 @@ void AWgpGameMode::AutoStep()
 	{
 		Quit(TEXT("timeout"));
 		return;
+	}
+	// -WgpAutoFullscreen=<s>: every <s> seconds press F11 (through Slate, as a real key) and,
+	// a second later, log the window and take a shot; works alongside any run.
+	if (AutoFsEvery > 0.0)
+	{
+		if (AutoFsShotAt > 0.0 && Now >= AutoFsShotAt)
+		{
+			AutoFsShotAt = 0.0;
+			UE_LOG(LogWgp, Display, TEXT("autotest: fullscreen %d stage=%d: %s"), AutoFsCount, AutoStage, *WgpFullscreen::Describe());
+			AutoShot(FString::Printf(TEXT("fs_%d_%s"), AutoFsCount, WgpFullscreen::IsOn() ? TEXT("full") : TEXT("window")));
+		}
+		else if (Now >= AutoFsEvery * (AutoFsCount + 1))
+		{
+			++AutoFsCount;
+			FSlateApplication& App = FSlateApplication::Get();
+			App.ProcessKeyDownEvent(FKeyEvent(WgpFullscreen::Key(), FModifierKeysState(), 0, false, 0, 0));
+			App.ProcessKeyUpEvent(FKeyEvent(WgpFullscreen::Key(), FModifierKeysState(), 0, false, 0, 0));
+			AutoFsShotAt = Now + 1.0;
+		}
 	}
 	UWgpSimSubsystem* Sim = GetGameInstance()->GetSubsystem<UWgpSimSubsystem>();
 	switch (AutoStage)
@@ -678,6 +699,7 @@ void AWgpGameMode::EndPlay(const EEndPlayReason::Type Reason)
 {
 	ShowRaceOverlay(false);
 	HideMenu();
+	WgpFullscreen::Uninstall();
 	Super::EndPlay(Reason);
 }
 

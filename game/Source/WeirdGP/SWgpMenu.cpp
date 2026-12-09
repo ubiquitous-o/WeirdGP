@@ -1147,6 +1147,7 @@ TSharedRef<SWidget> SWgpMenu::BuildSelectOverlay()
 				+ SHorizontalBox::Slot().AutoWidth()[Key(TEXT("X / Tab"), Txt([this]() { return bSelStoic ? FString(TEXT("観戦スタート")) : FString::Printf(TEXT("NPC: %d 台"), NumNpcs); }))]
 				+ SHorizontalBox::Slot().AutoWidth()[Key(TEXT("Y / C"), Txt([this]() { return FString(bStraight ? TEXT("コース: 直線") : bCircuit ? TEXT("コース: サーキット") : TEXT("コース: 楕円")); }))]
 				+ SHorizontalBox::Slot().AutoWidth()[Key(TEXT("B / Esc"), FText::FromString(TEXT("戻る")))]
+				+ SHorizontalBox::Slot().AutoWidth()[Key(TEXT("F11"), FText::FromString(TEXT("全画面")))]
 				+ SHorizontalBox::Slot().FillWidth(1.f).HAlign(HAlign_Right).VAlign(VAlign_Center)
 				[
 					// The last key the menu received (for checking a pad's buttons), fades out.
@@ -1681,7 +1682,7 @@ TSharedRef<SWidget> SWgpMenu::BuildTitle()
 			.RenderTransformPivot(FVector2D(0.5f, 0.5f))
 			.RenderTransform_Lambda([T, TGp]() { return Xf(-5.f, -0.3f, FVector2D(-300.0 * (1.0 - EaseOut((T() - TGp - 0.2) / 0.25)), 0.0)); })
 			[
-				SNew(STextBlock).Text(FText::FromString(TEXT("エンジンなし！教官なし！常識なし!!!"))).Font(SFont(24)).ColorAndOpacity(FLinearColor::Black)
+				SNew(STextBlock).Text(FText::FromString(TEXT("アクセル全開！アクセルないけど!!!"))).Font(SFont(24)).ColorAndOpacity(FLinearColor::Black)
 			]
 		]
 		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(FMargin(126.f, 318.f, 0.f, 0.f))
@@ -1754,6 +1755,7 @@ TSharedRef<SWidget> SWgpMenu::BuildTitle()
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot().AutoWidth()[Key(TEXT("▲ ▼"), FText::FromString(TEXT("選ぶ")))]
 				+ SHorizontalBox::Slot().AutoWidth()[Key(TEXT("A / Enter"), FText::FromString(TEXT("決定")))]
+				+ SHorizontalBox::Slot().AutoWidth()[Key(TEXT("F11"), FText::FromString(TEXT("全画面")))]
 				+ SHorizontalBox::Slot().FillWidth(1.f).HAlign(HAlign_Right).VAlign(VAlign_Center)
 				[
 					SNew(STextBlock).Font(SFont(14)).ColorAndOpacity(FLinearColor(0.7f, 0.7f, 0.7f))

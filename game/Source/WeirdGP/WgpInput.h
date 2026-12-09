@@ -24,6 +24,21 @@ namespace WgpDebug
 	void Toggle();
 }
 
+/** Fullscreen toggle on F11 (F is the watching camera's tilt): windowed <-> borderless
+ *  fullscreen on the window's monitor; back to the window size and place it had before.
+ *  An input preprocessor, so it works whatever Slate widget has focus (menus, race, watching).
+ *  Install() also starts the game fullscreen unless -windowed or -ResX/-ResY is given. */
+namespace WgpFullscreen
+{
+	inline const FKey& Key() { return EKeys::F11; }
+	void Install();
+	void Uninstall();
+	void Toggle();
+	bool IsOn();
+	/** "windowed 1600x900" etc., for the log. */
+	FString Describe();
+}
+
 namespace WgpButtons
 {
 	const TCHAR* LayoutName();

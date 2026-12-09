@@ -576,7 +576,15 @@ void AWgpRace::BuildCourse()
 		TArray<int32> T2;
 		Full(W + KerbW, InnerEdge, Z0, V2, T2);
 		Full(-W - WallGap, -W - KerbW, Z0, V2, T2);
-		AddSection(CourseMesh, Section++, V2, T2, WgpMat::Make(this, FLinearColor(0.55f, 0.52f, 0.47f), nullptr, 0.95));
+		// Between the kerb and the barrier: grass, the same as the ground round the course
+		// (it was a pale run-off strip that read as a white band beside the track).
+		UTexture2D* Verge = WgpMat::Generate(256, [](int32 X, int32 Y) {
+			const float N = WgpMat::Noise(X, Y, 256, 6, 4, 11);
+			const float Stripe = ((Y / 64) % 2) ? 1.0f : 0.86f;
+			const float G = (0.55f + 0.45f * N) * Stripe;
+			return FColor(uint8(60 * G), uint8(122 * G), uint8(48 * G));
+		});
+		AddSection(CourseMesh, Section++, V2, T2, WgpMat::Make(this, FLinearColor::White, Verge, 0.95), 6 * CourseBl * Cm);
 	}
 	// White edge lines.
 	{
@@ -949,8 +957,11 @@ void AWgpRace::BuildCourse()
 					}
 					// Sponsor boards: panel K over arc [K, K+1) * PanelL.
 					const int32 Panel = (FMath::FloorToInt(S0 / PanelL) + (Side > 0 ? 3 : 0)) & 7;
-					const double U0 = (Panel % 2) * 0.5 + 0.5 * (S0 - FMath::FloorToDouble(S0 / PanelL + 1e-6) * PanelL) / PanelL;
-					const double U1 = U0 + 0.5 * Ds / PanelL;
+					// Read from the track, a board on the right of travel (Side < 0) runs the other way
+					// along the arc, so its texture goes backwards there or every word is mirrored.
+					const double F0 = (S0 - FMath::FloorToDouble(S0 / PanelL + 1e-6) * PanelL) / PanelL, F1 = F0 + Ds / PanelL;
+					const double U0 = (Panel % 2) * 0.5 + 0.5 * (Side > 0 ? F0 : 1.0 - F0);
+					const double U1 = (Panel % 2) * 0.5 + 0.5 * (Side > 0 ? F1 : 1.0 - F1);
 					const double V0 = (Panel / 2) * 0.25;
 					const FVector N0 = ToTrack(S0 + 0.5 * Ds);
 					Quad(Boards, P3(S0, Off0, BoardH), P3(S1, Off0, BoardH), P3(S1, Off0, 0.0), P3(S0, Off0, 0.0), N0,
@@ -2182,6 +2193,10 @@ void AWgpRace::BuildLighting()
 		S.VignetteIntensity = 0.6f;
 		S.bOverride_LensFlareIntensity = true;
 		S.LensFlareIntensity = 0.5f;
+		// Only the floodlight panels flare: with the mist lighting the white kerbs up, the
+		// default threshold mirrored them into big grey ghost blobs over the middle of the road.
+		S.bOverride_LensFlareThreshold = true;
+		S.LensFlareThreshold = 48.f;
 		S.bOverride_FilmGrainIntensity = true;
 		S.FilmGrainIntensity = 0.12f;
 		S.bOverride_SceneFringeIntensity = true;
@@ -2220,19 +2235,28 @@ void AWgpRace::BuildLighting()
 		}
 		PP->RegisterComponent();
 	}
-	// Haze: volumetric fog, so the floodlights draw beams.
+	// Night mist: volumetric fog lit by the floodlights, so the towers glow and draw soft beams
+	// and the far stands fade into haze. Set in metres (not by the track width), so the mist is
+	// the same on every course; the first few metres stay clear, so the road and the machines
+	// near the camera read sharply.
 	{
 		UExponentialHeightFogComponent* Fog = NewObject<UExponentialHeightFogComponent>(this);
 		Fog->SetupAttachment(RootComponent);
 		Fog->SetRelativeLocation(FVector(0, 0, -50));
-		Fog->SetFogDensity(0.004f);
-		Fog->SetFogHeightFalloff(0.6f);
-		Fog->SetFogMaxOpacity(0.55f);
-		Fog->SetFogInscatteringColor(FLinearColor(0.03f, 0.03f, 0.06f));
-		Fog->SetDirectionalInscatteringColor(FLinearColor(0.25f, 0.12f, 0.05f));
+		Fog->SetFogDensity(0.19f);  // light over the road; the grass gets its own sheets below
+		Fog->SetFogHeightFalloff(1.0f);  // a ground mist: thinner above the towers
+		Fog->SetFogMaxOpacity(0.8f);
+		Fog->SetStartDistance(float(5.0 * Cm));
+		Fog->SetFogInscatteringColor(FLinearColor(0.035f, 0.04f, 0.055f));  // grey-blue night mist
+		Fog->SetDirectionalInscatteringColor(FLinearColor(0.08f, 0.05f, 0.03f));
 		Fog->SetVolumetricFog(true);
 		Fog->SetVolumetricFogScatteringDistribution(0.6f);
-		Fog->SetVolumetricFogExtinctionScale(3.f);
+		// Lit by many floodlights, a white mist washes the night out to a milky day; a darker,
+		// cooler albedo keeps it a night mist that glows only round the lamps.
+		Fog->SetVolumetricFogAlbedo(FColor(165, 172, 190));
+		Fog->SetVolumetricFogExtinctionScale(1.5f);
+		Fog->SetVolumetricFogStartDistance(float(1.5 * Cm));
+		Fog->SetVolumetricFogNearFadeInDistance(float(4.0 * Cm));  // clear round the machines
 		Fog->SetVolumetricFogDistance(float(80.0 * Cm));  // the same haze on every course
 		if (bSummer)
 		{
@@ -2259,6 +2283,94 @@ void AWgpRace::BuildLighting()
 			Fill->ForwardShadingPriority = -1;  // the sun stays the main light
 			Fill->SetSpecularScale(0.f);        // light only: no second glint on glossy machines
 			Fill->RegisterComponent();
+		}
+	}
+	// Ground mist over the grass (the infield and the ground outside the barriers): a few
+	// stacked sheets of soft translucent mist (/Game/WeirdGP/M_WgpGroundMist,
+	// Scripts/make_ground_mist.py), so the mist lies thicker over the grass than over the road
+	// and its concrete surrounds. The mesh fades the sheets out towards the barriers (vertex
+	// alpha); the material keeps them clear near the camera and soft where they meet anything.
+	// All in metres on a fixed grid, so every course gets the same mist over its grass.
+	if (!bSummer)
+	{
+		if (UMaterialInterface* MistMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/WeirdGP/M_WgpGroundMist.M_WgpGroundMist"), nullptr, LOAD_NoWarn | LOAD_Quiet))
+		{
+			const double Step = 1.5;                  // grid (m)
+			const double Edge = W + WallGap;          // the barriers: grass beyond them
+			const double Ramp = 1.5;                  // fades in over this past the barrier (m)
+			const double Band = 22.0;                 // outside: this far past the barriers (m)
+			const FVector2D Ex = Oval.Extent() + FVector2D(Edge + Band);
+			const int32 Nx = FMath::CeilToInt(2.0 * Ex.X / Step), Ny = FMath::CeilToInt(2.0 * Ex.Y / Step);
+			TArray<float> Alpha;
+			Alpha.SetNumUninitialized((Nx + 1) * (Ny + 1));
+			for (int32 J = 0; J <= Ny; ++J)
+			{
+				for (int32 I = 0; I <= Nx; ++I)
+				{
+					double A = 0.0, D = 0.0;
+					Oval.Nearest(FVector2D(-Ex.X + I * Step, -Ex.Y + J * Step), A, D);
+					const double In = FMath::SmoothStep(Edge, Edge + Ramp, D);
+					const double Out = 1.0 - FMath::SmoothStep(Edge + Band - 2.0 * Ramp, Edge + Band, D);
+					Alpha[J * (Nx + 1) + I] = float(In * Out);
+				}
+			}
+			UProceduralMeshComponent* Mist = NewObject<UProceduralMeshComponent>(this);
+			Mist->SetupAttachment(RootComponent);
+			Mist->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Mist->SetCastShadow(false);
+			Mist->RegisterComponent();
+			UMaterialInstanceDynamic* MI = UMaterialInstanceDynamic::Create(MistMat, this);
+			// Only a veil: the grass shows green through it (all three layers together stay under
+			// about 40 % opaque), and a dim glow, so the floodlit grass by the barriers does not turn
+			// into a white band.
+			MI->SetScalarParameterValue(TEXT("Density"), 0.22f);
+			MI->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.05f, 0.055f, 0.07f));
+			// Low and thick at the ground, thinner higher up.
+			const double Heights[] = {0.25, 0.7, 1.3};
+			const float Weights[] = {1.f, 0.7f, 0.4f};
+			int32 Quads = 0;
+			for (int32 Ly = 0; Ly < 3; ++Ly)
+			{
+				TArray<FVector> V, N;
+				TArray<FVector2D> UV;
+				TArray<FLinearColor> C;
+				TArray<int32> T;
+				TMap<int32, int32> Index;  // grid vertex -> mesh vertex
+				auto Vert = [&](int32 I, int32 J) {
+					const int32 K = J * (Nx + 1) + I;
+					if (const int32* Found = Index.Find(K))
+					{
+						return *Found;
+					}
+					const int32 Id = V.Add(WgpCoords::Pos(FVector2D(-Ex.X + I * Step, -Ex.Y + J * Step), Heights[Ly]));
+					N.Add(FVector::UpVector);
+					UV.Add(FVector2D(I, J));
+					C.Add(FLinearColor(1.f, 1.f, 1.f, Alpha[K] * Weights[Ly]));
+					Index.Add(K, Id);
+					return Id;
+				};
+				for (int32 J = 0; J < Ny; ++J)
+				{
+					for (int32 I = 0; I < Nx; ++I)
+					{
+						const int32 K = J * (Nx + 1) + I;
+						if (Alpha[K] + Alpha[K + 1] + Alpha[K + Nx + 1] + Alpha[K + Nx + 2] <= 0.f)
+						{
+							continue;  // over the road or past the outer edge
+						}
+						const int32 A0 = Vert(I, J), A1 = Vert(I + 1, J), A2 = Vert(I + 1, J + 1), A3 = Vert(I, J + 1);
+						T.Append({A0, A2, A1, A0, A3, A2});
+						++Quads;
+					}
+				}
+				Mist->CreateMeshSection_LinearColor(Ly, V, T, N, UV, C, TArray<FProcMeshTangent>(), false);
+				Mist->SetMaterial(Ly, MI);
+			}
+			UE_LOG(LogWgp, Log, TEXT("ground mist: %d quads over the grass"), Quads);
+		}
+		else
+		{
+			UE_LOG(LogWgp, Warning, TEXT("/Game/WeirdGP/M_WgpGroundMist not found (run Scripts/make_ground_mist.py): no ground mist"));
 		}
 	}
 
@@ -2366,12 +2478,10 @@ void AWgpRace::BuildLighting()
 		}
 	}
 
-	// LED strips on top of the barriers, and cat's-eyes along both edges of the track.
+	// LED strips on top of the barriers (no cat's-eyes: beside the track is grass now).
 	{
 		TArray<FVector> V;
 		TArray<int32> T;
-		TArray<FVector> VE;
-		TArray<int32> TE;
 		const int32 Segs = Oval.bStraight ? 64 * StraightLaps : Oval.bCircuit ? 720 : 240;
 		auto Strip = [&](double Off) {
 			for (int32 I = 0; I < Segs; ++I)
@@ -2386,19 +2496,7 @@ void AWgpRace::BuildLighting()
 		};
 		Strip(InnerEdge);
 		Strip(-W - WallGap);
-		const double Step = 0.5 * W, Sz = 0.035 * W, Z = 0.004 * FMath::Max(1.0, CourseBl / 0.2);
-		for (double S = From; S < To; S += Step)
-		{
-			const FVector2D C = Oval.Point(S), Tg = Oval.Tangent(S), Nn(-Tg.Y, Tg.X);
-			for (double Side : {-1.0, 1.0})
-			{
-				const FVector2D Q = C + Nn * Side * (W + KerbW + 0.08 * W);
-				AddQuadUp(VE, TE, WgpCoords::Pos(Q - Tg * Sz - Nn * Sz, Z), WgpCoords::Pos(Q + Tg * Sz - Nn * Sz, Z),
-					WgpCoords::Pos(Q + Tg * Sz + Nn * Sz, Z), WgpCoords::Pos(Q - Tg * Sz + Nn * Sz, Z));
-			}
-		}
 		int32 Section = CourseMesh->GetNumSections();
 		AddSection(CourseMesh, Section++, V, T, WgpMat::MakeGlow(this, FLinearColor(1.f, 0.05f, 0.08f), 8.f));
-		AddSection(CourseMesh, Section++, VE, TE, WgpMat::MakeGlow(this, FLinearColor(0.55f, 0.8f, 1.f), 12.f));
 	}
 }

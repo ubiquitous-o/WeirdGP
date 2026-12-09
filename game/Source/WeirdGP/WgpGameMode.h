@@ -104,5 +104,8 @@ private:
 	int32 AutoSub = 0;  // step within an autotest stage
 	int32 AutoTourDone = -1;  // -WgpAutoTrackTour: last road close-up taken
 	double AutoMark = 0.0;  // stage time of a sub-step
+	double AutoFsEvery = 0.0;  // -WgpAutoFullscreen=<s>: toggle fullscreen every <s> seconds
+	int32 AutoFsCount = 0;
+	double AutoFsShotAt = 0.0;
 	FTimerHandle AutoTimer;
 };

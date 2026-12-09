@@ -27,9 +27,10 @@
 ## 動かす
 
 ```powershell
-& "$env:USERPROFILE\Epic Games\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" "$PWD\WeirdGP.uproject" -game -windowed -ResX=1600 -ResY=900
+& "$env:USERPROFILE\Epic Games\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" "$PWD\WeirdGP.uproject" -game
 ```
 
+- 全画面（ボーダーレス）で起動する。F11 でウィンドウ ⇔ 全画面を切り替える（どの画面でも効く）。ウィンドウで起動したいときは `-windowed -ResX=1600 -ResY=900` を付ける（自動テストはこちら）
 - 最初の起動はシェーダのコンパイルで数分かかる
 - 起動するとゲームが `uv run --project ../lab python -u Sim/wgp_server.py --once` を自動で立ち上げる（10 秒ほどかかる。タイトル画面の下に状態が出る）。ゲームを閉じるとサイドカーも終わる
 - エディタで `WeirdGP.uproject` を開いて Play（PIE）でも動く
@@ -42,6 +43,8 @@
 | `-WgpPort=<n>` | サイドカーのポート（既定 8790） |
 | `-WgpNoLaunch` | サイドカーを自動で起動しない。手で `uv run --project ../lab python Sim/wgp_server.py` を立ててから使う |
 | `-WgpUv=<exe>` | uv の場所（PATH にないとき） |
+| `-windowed` / `-ResX=<n> -ResY=<n>` | 全画面にせずウィンドウで起動する |
+| `-WgpAutoFullscreen=<秒>` | 自動テスト中、指定秒ごとに F11 を押し、1 秒後にウィンドウの状態をログ（`autotest: fullscreen`）に出して `WgpAuto_fs_<n>_{full,window}.png` を撮る |
 | `-WgpAutoTest=<run\|first>` | 自動テスト。タイトル → その機体で1人プレイ（play.py の `--dry-run` と同じ台本の運転）→ リザルト → 終了。スクショを `Saved/Screenshots/WgpAuto_{menu,race,results}.png`、結果を `Saved/Logs/WeirdGP.log`（`autotest:`）に出す。最長 600 秒。`-WgpAutoTest=menu` はレースをせず、パッド入力でタイトル → 機体選択を開いて一番下まで送り、`WgpAuto_{machines,machines_end}.png` を撮って終わる。`-WgpAutoTest=select` はストイックの機体選択（読み込み中 → 一番小さい機体 → 一番大きい機体 → 出走に入れる）から観戦までを通し、`WgpAuto_select_{loading,1,big,2,emote,3}.png` と `WgpAuto_race_*.png` を撮る。`-WgpAutoTest=watch` は NPC だけのストイックレースで観戦カメラを台本どおりに動かし（回り込み・ズーム → 自由カメラで前進・上昇）、`WgpAuto_watch_{follow,orbit,free}.png` を撮る |
 | `-WgpAutoNpc=<n>` | 自動テストの NPC 数 |
 | `-WgpPad=<nintendo\|xbox>` | パッドのボタン配置（下の「ゲームパッドのボタン」）。既定は `Config/DefaultGame.ini` の `[WeirdGP] PadLayout`（Nintendo） |

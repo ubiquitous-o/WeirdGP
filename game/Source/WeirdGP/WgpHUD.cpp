@@ -102,7 +102,7 @@ void AWgpHUD::DrawHUD()
 		const TCHAR* Bk = bNin ? TEXT("-") : TEXT("Back");
 		const TCHAR* St = bNin ? TEXT("+") : TEXT("Start");
 		const FString Help = R.bKeyboard
-			? FString::Printf(TEXT("Stick/Arrows: direction   %s: speed   A/Shift: boost   RS/Q E: camera   %s/Enter: respawn   %s/Esc: menu"), Rt, Bk, St)
+			? FString::Printf(TEXT("Stick/Arrows: direction   %s: speed   A/Shift: boost   RS/Q E: camera   %s/Enter: respawn   %s/Esc: menu   F11: fullscreen"), Rt, Bk, St)
 			: FString::Printf(TEXT("Stick: direction   %s: speed   A: boost   RS: camera   %s: respawn   %s: menu"), Rt, Bk, St);
 		if (WgpDebug::IsOn())
 		{
@@ -126,11 +126,11 @@ void AWgpHUD::DrawHUD()
 	if (Race->IsFreeCam())
 	{
 		Text(FString::Printf(TEXT("FREE CAMERA   L stick / WASD: move   R stick / arrows / right-drag: look   %s / E,Q: up, down   A / Shift: fast"), RTLT), X, H - 58 * U, 0.75 * U, Hint);
-		Text(FString::Printf(TEXT("Y / C: follow camera   R stick click / V: reset   D-pad <> / %s or Z/X: follow next   %s / Esc: menu"), LR, Start), X, H - 34 * U, 0.75 * U, Hint);
+		Text(FString::Printf(TEXT("Y / C: follow camera   R stick click / V: reset   D-pad <> / %s or Z/X: follow next   %s / Esc: menu   F11: fullscreen"), LR, Start), X, H - 34 * U, 0.75 * U, Hint);
 	}
 	else
 	{
 		Text(TEXT("R stick / A,D: orbit   R stick up,down / R,F: tilt   L stick / W,S: zoom   R stick click / V: reset"), X, H - 58 * U, 0.75 * U, Hint);
-		Text(FString::Printf(TEXT("Y / C: free camera   D-pad <> / %s or Z/X: switch machine   %s / Esc: menu"), LR, Start), X, H - 34 * U, 0.75 * U, Hint);
+		Text(FString::Printf(TEXT("Y / C: free camera   D-pad <> / %s or Z/X: switch machine   %s / Esc: menu   F11: fullscreen"), LR, Start), X, H - 34 * U, 0.75 * U, Hint);
 	}
 }
