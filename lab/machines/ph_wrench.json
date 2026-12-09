@@ -1,0 +1,223 @@
+{
+  "schema": 1,
+  "name": "ph_wrench",
+  "class": "light",
+  "note": "Poly Haven adjustable_wrench. The jaw slides across the head.",
+  "arcade": {
+    "speed_max": 0.8
+  },
+  "train": {
+    "speed_max": 0.05,
+    "spawn_height": 0.02,
+    "body_length": 0.068344,
+    "upright": [
+      0,
+      0,
+      1
+    ]
+  },
+  "parts": [
+    {
+      "name": "body",
+      "parent": null,
+      "geoms": [
+        {
+          "type": "box",
+          "size": [
+            0.034172,
+            0.015295,
+            0.117545
+          ],
+          "pos": [
+            0,
+            0,
+            0.117545
+          ],
+          "mass": 0.269213,
+          "material": "metal",
+          "rgba": [
+            0.791298,
+            0.009721,
+            0.07036,
+            1
+          ]
+        },
+        {
+          "type": "box",
+          "size": [
+            0.01468,
+            0.01468,
+            0.008158
+          ],
+          "pos": [
+            -0.012604,
+            2.4e-05,
+            0.194807
+          ],
+          "mass": 0.007704,
+          "material": "metal",
+          "rgba": [
+            0.791298,
+            0.009721,
+            0.07036,
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "name": "jaw",
+      "parent": "body",
+      "geoms": [
+        {
+          "type": "box",
+          "size": [
+            0.02636,
+            0.008472,
+            0.058619
+          ],
+          "pos": [
+            0.014367,
+            0.005244,
+            -0.026519
+          ],
+          "mass": 0.073078,
+          "material": "metal",
+          "rgba": [
+            0.045186,
+            0.456411,
+            0.07036,
+            1
+          ]
+        }
+      ],
+      "pos": [
+        -0.010449,
+        -0.005244,
+        0.222031
+      ],
+      "joints": [
+        {
+          "name": "jaw",
+          "type": "slide",
+          "axis": [
+            0,
+            0,
+            1
+          ],
+          "range": [
+            -0.01,
+            0.05
+          ],
+          "kp": 262.0,
+          "kv": 5.23,
+          "max_force": 7.85,
+          "damping": 0.0392,
+          "armature": 0.016
+        }
+      ]
+    },
+    {
+      "name": "ballast_x",
+      "parent": "body",
+      "pos": [
+        -0.000351,
+        1e-06,
+        0.119694
+      ],
+      "geoms": [
+        {
+          "type": "sphere",
+          "size": [
+            0.005
+          ],
+          "pos": [
+            0,
+            0,
+            0
+          ],
+          "mass": 3.4999499999999996e-05,
+          "material": "plastic",
+          "rgba": [
+            1.0,
+            0.35,
+            0.1,
+            0.8
+          ],
+          "collide": false
+        }
+      ],
+      "joints": [
+        {
+          "name": "ballast_x",
+          "type": "slide",
+          "axis": [
+            1,
+            0,
+            0
+          ],
+          "range": [
+            -0.0273,
+            0.0273
+          ],
+          "kp": 28.6,
+          "kv": 0.572,
+          "max_force": 0.858,
+          "damping": 0.00429,
+          "armature": 0.0175
+        }
+      ]
+    },
+    {
+      "name": "ballast_y",
+      "parent": "ballast_x",
+      "pos": [
+        0,
+        0,
+        0
+      ],
+      "geoms": [
+        {
+          "type": "sphere",
+          "size": [
+            0.005
+          ],
+          "pos": [
+            0,
+            0,
+            0
+          ],
+          "mass": 0.087499,
+          "material": "plastic",
+          "rgba": [
+            1.0,
+            0.35,
+            0.1,
+            0.8
+          ],
+          "collide": false
+        }
+      ],
+      "joints": [
+        {
+          "name": "ballast_y",
+          "type": "slide",
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "range": [
+            -0.0122,
+            0.0122
+          ],
+          "kp": 28.6,
+          "kv": 0.572,
+          "max_force": 0.858,
+          "damping": 0.00429,
+          "armature": 0.0175
+        }
+      ]
+    }
+  ]
+}

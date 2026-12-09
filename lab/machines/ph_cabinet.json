@@ -1,0 +1,462 @@
+{
+  "schema": 1,
+  "name": "ph_cabinet",
+  "class": "heavy",
+  "note": "Poly Haven vintage_wooden_drawer_01. Six drawers slide out the front.",
+  "arcade": {
+    "speed_max": 0.8
+  },
+  "train": {
+    "speed_max": 0.858,
+    "spawn_height": 0.02,
+    "body_length": 1.7151,
+    "upright": [
+      0,
+      0,
+      1
+    ]
+  },
+  "parts": [
+    {
+      "name": "body",
+      "parent": null,
+      "geoms": [
+        {
+          "type": "box",
+          "size": [
+            0.857557,
+            0.441831,
+            0.54542
+          ],
+          "pos": [
+            0.0,
+            0.061626,
+            0.54542
+          ],
+          "mass": 50.647927,
+          "material": "plastic",
+          "rgba": [
+            0.902,
+            0.098,
+            0.2941,
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "name": "drawer1",
+      "parent": "body",
+      "geoms": [
+        {
+          "type": "box",
+          "size": [
+            0.254955,
+            0.443195,
+            0.213606
+          ],
+          "pos": [
+            -0.553039,
+            0.412039,
+            0.775659
+          ],
+          "mass": 6.556731,
+          "material": "plastic",
+          "rgba": [
+            0.2353,
+            0.7059,
+            0.2941,
+            1
+          ]
+        }
+      ],
+      "pos": [
+        0.0,
+        -0.376873,
+        0.000637
+      ],
+      "joints": [
+        {
+          "name": "drawer1",
+          "type": "slide",
+          "axis": [
+            0.0,
+            -1.0,
+            0.0
+          ],
+          "range": [
+            -0.02,
+            0.35
+          ],
+          "kp": 41100.0,
+          "kv": 822.0,
+          "max_force": 1230.0,
+          "damping": 6.17,
+          "armature": 1.3113
+        }
+      ]
+    },
+    {
+      "name": "drawer2",
+      "parent": "body",
+      "geoms": [
+        {
+          "type": "box",
+          "size": [
+            0.254955,
+            0.443195,
+            0.213606
+          ],
+          "pos": [
+            1e-06,
+            0.380465,
+            0.775034
+          ],
+          "mass": 6.556731,
+          "material": "plastic",
+          "rgba": [
+            0.2627,
+            0.3882,
+            0.8471,
+            1
+          ]
+        }
+      ],
+      "pos": [
+        0.0,
+        -0.376873,
+        0.000637
+      ],
+      "joints": [
+        {
+          "name": "drawer2",
+          "type": "slide",
+          "axis": [
+            0.0,
+            -1.0,
+            0.0
+          ],
+          "range": [
+            -0.02,
+            0.35
+          ],
+          "kp": 41100.0,
+          "kv": 822.0,
+          "max_force": 1230.0,
+          "damping": 6.17,
+          "armature": 1.3113
+        }
+      ]
+    },
+    {
+      "name": "drawer3",
+      "parent": "body",
+      "geoms": [
+        {
+          "type": "box",
+          "size": [
+            0.254955,
+            0.443195,
+            0.213606
+          ],
+          "pos": [
+            0.552404,
+            0.316612,
+            0.774786
+          ],
+          "mass": 6.556731,
+          "material": "plastic",
+          "rgba": [
+            0.9608,
+            0.5098,
+            0.1922,
+            1
+          ]
+        }
+      ],
+      "pos": [
+        0.0,
+        -0.376873,
+        0.000637
+      ],
+      "joints": [
+        {
+          "name": "drawer3",
+          "type": "slide",
+          "axis": [
+            0.0,
+            -1.0,
+            0.0
+          ],
+          "range": [
+            -0.02,
+            0.35
+          ],
+          "kp": 41100.0,
+          "kv": 822.0,
+          "max_force": 1230.0,
+          "damping": 6.17,
+          "armature": 1.3113
+        }
+      ]
+    },
+    {
+      "name": "drawer4",
+      "parent": "body",
+      "geoms": [
+        {
+          "type": "box",
+          "size": [
+            0.254955,
+            0.443195,
+            0.213606
+          ],
+          "pos": [
+            -0.553102,
+            0.374203,
+            0.345613
+          ],
+          "mass": 6.556727,
+          "material": "plastic",
+          "rgba": [
+            0.5686,
+            0.1176,
+            0.7059,
+            1
+          ]
+        }
+      ],
+      "pos": [
+        0.0,
+        -0.376873,
+        0.000637
+      ],
+      "joints": [
+        {
+          "name": "drawer4",
+          "type": "slide",
+          "axis": [
+            0.0,
+            -1.0,
+            0.0
+          ],
+          "range": [
+            -0.02,
+            0.35
+          ],
+          "kp": 41100.0,
+          "kv": 822.0,
+          "max_force": 1230.0,
+          "damping": 6.17,
+          "armature": 1.3113
+        }
+      ]
+    },
+    {
+      "name": "drawer5",
+      "parent": "body",
+      "geoms": [
+        {
+          "type": "box",
+          "size": [
+            0.254955,
+            0.443195,
+            0.213606
+          ],
+          "pos": [
+            0.0,
+            0.414536,
+            0.345613
+          ],
+          "mass": 6.556727,
+          "material": "plastic",
+          "rgba": [
+            0.2588,
+            0.8314,
+            0.9569,
+            1
+          ]
+        }
+      ],
+      "pos": [
+        0.0,
+        -0.376873,
+        0.000637
+      ],
+      "joints": [
+        {
+          "name": "drawer5",
+          "type": "slide",
+          "axis": [
+            0.0,
+            -1.0,
+            0.0
+          ],
+          "range": [
+            -0.02,
+            0.35
+          ],
+          "kp": 41100.0,
+          "kv": 822.0,
+          "max_force": 1230.0,
+          "damping": 6.17,
+          "armature": 1.3113
+        }
+      ]
+    },
+    {
+      "name": "drawer6",
+      "parent": "body",
+      "geoms": [
+        {
+          "type": "box",
+          "size": [
+            0.254955,
+            0.443195,
+            0.213606
+          ],
+          "pos": [
+            0.551778,
+            0.369564,
+            0.345627
+          ],
+          "mass": 6.556727,
+          "material": "plastic",
+          "rgba": [
+            0.9412,
+            0.1961,
+            0.902,
+            1
+          ]
+        }
+      ],
+      "pos": [
+        0.0,
+        -0.376873,
+        0.000637
+      ],
+      "joints": [
+        {
+          "name": "drawer6",
+          "type": "slide",
+          "axis": [
+            0.0,
+            -1.0,
+            0.0
+          ],
+          "range": [
+            -0.02,
+            0.35
+          ],
+          "kp": 41100.0,
+          "kv": 822.0,
+          "max_force": 1230.0,
+          "damping": 6.17,
+          "armature": 1.3113
+        }
+      ]
+    },
+    {
+      "name": "ballast_x",
+      "parent": "body",
+      "pos": [
+        0.0,
+        0.061626,
+        0.54542
+      ],
+      "geoms": [
+        {
+          "type": "sphere",
+          "size": [
+            0.005
+          ],
+          "pos": [
+            0,
+            0,
+            0
+          ],
+          "mass": 0.0089988301,
+          "material": "plastic",
+          "rgba": [
+            1.0,
+            0.35,
+            0.1,
+            0.8
+          ],
+          "collide": false
+        }
+      ],
+      "joints": [
+        {
+          "name": "ballast_x",
+          "type": "slide",
+          "axis": [
+            1,
+            0,
+            0
+          ],
+          "range": [
+            -0.686,
+            0.686
+          ],
+          "kp": 7360.0,
+          "kv": 147.0,
+          "max_force": 221.0,
+          "damping": 1.1,
+          "armature": 4.4994
+        }
+      ]
+    },
+    {
+      "name": "ballast_y",
+      "parent": "ballast_x",
+      "pos": [
+        0,
+        0,
+        0
+      ],
+      "geoms": [
+        {
+          "type": "sphere",
+          "size": [
+            0.0755
+          ],
+          "pos": [
+            0,
+            0,
+            0
+          ],
+          "mass": 22.497075,
+          "material": "plastic",
+          "rgba": [
+            1.0,
+            0.35,
+            0.1,
+            0.8
+          ],
+          "collide": false
+        }
+      ],
+      "joints": [
+        {
+          "name": "ballast_y",
+          "type": "slide",
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "range": [
+            -0.4028,
+            0.4028
+          ],
+          "kp": 7360.0,
+          "kv": 147.0,
+          "max_force": 221.0,
+          "damping": 1.1,
+          "armature": 4.4994
+        }
+      ]
+    }
+  ]
+}

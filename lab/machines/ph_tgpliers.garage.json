@@ -1,0 +1,25 @@
+{
+  "source": {
+    "asset": "tongue_groove_pliers",
+    "gltf": "tongue_groove_pliers_1k.gltf",
+    "scale": 1
+  },
+  "parts": [
+    {
+      "name": "r",
+      "collision": "piece",
+      "shrink": 1,
+      "density": 4589.7,
+      "massOverride": null,
+      "color": 0
+    },
+    {
+      "name": "l",
+      "collision": "piece",
+      "shrink": 1,
+      "density": 4589.7,
+      "massOverride": null,
+      "color": 1
+    }
+  ]
+}

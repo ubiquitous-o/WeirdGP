@@ -27,12 +27,13 @@ import mujoco
 import mujoco.viewer
 import numpy as np
 
-from .body import DECIMATION, load_body
+from .arcade import Runner
+from .body import load_body
 from .course import Oval
-from .env import CRUISE_RANGE, DT, MachineSpec
+from .env import CRUISE_RANGE, DT
 from .ppo import NumpyPolicy
 
-RUNS = Path(__file__).resolve().parent.parent / "runs"
+from .runs import RUNS, resolve
 STICK_DEADZONE = 0.2
 CAM_TURN_RATE = 120.0  # degrees per second at full right stick
 
@@ -124,16 +125,23 @@ class ScriptedInput:
 
 # -- game loop --------------------------------------------------------------------------
 class Session:
-    def __init__(self, name: str, policy_path: str | None = None):
+    """In arcade mode (policy trained with --mode arcade) the game decides the speed:
+    game_speed is the top speed the trigger maps to, and the assist force makes the
+    machine actually go that fast while the policy steps in time with it."""
+
+    def __init__(self, name: str, policy_path: str | None = None,
+                 game_speed: float | None = None):
         body = load_body(name)
         self.name = name
         self.bl = body["train"]["body_length"]
         self.oval = Oval(self.bl)
-        self.spec = MachineSpec(body, self.oval.markers())
-        self.model = self.spec.model
-        self.data = mujoco.MjData(self.model)
-        self.policy = NumpyPolicy(policy_path or str(RUNS / name / "policy.npz"))
-        self.cam_azimuth = 90.0  # start looking along +y... set properly in respawn()
+        ppath = policy_path or str(resolve(name) / "policy.npz")
+        self.runner = Runner(body, NumpyPolicy(ppath), ppath, self.oval.markers())
+        self.spec, self.model, self.data = self.runner.spec, self.runner.model, self.runner.data
+        self.arcade = self.runner.mode == "arcade"
+        # The policy was trained up to spec.speed_max; the game may choose less.
+        self.game_speed = min(game_speed or self.spec.speed_max, self.spec.speed_max)
+        self.cam_azimuth = 90.0  # set properly in respawn()
         self.laps: list[float] = []
         self.log: list[tuple] = []
         self.t = 0.0
@@ -148,9 +156,8 @@ class Session:
         d.qpos[2] = self.spec.spawn_height
         d.qpos[3:7] = [math.cos(yaw / 2), 0, 0, math.sin(yaw / 2)]
         mujoco.mj_forward(self.model, d)
-        self.prev_action = np.zeros((1, self.spec.nu), dtype=np.float32)
+        self.runner.reset_state()
         self.cmd = np.zeros(2)
-        self.v_ema = np.zeros(2)
         self.progress, self.last_s = 0.0, 0.0
         self.lap_start = self.t
         self.cam_azimuth = math.degrees(yaw)
@@ -160,25 +167,24 @@ class Session:
         a = math.radians(self.cam_azimuth)
         fwd, right = np.array([math.cos(a), math.sin(a)]), np.array([math.sin(a), -math.cos(a)])
         direction = pad.stick[1] * fwd + pad.stick[0] * right
+        if self.arcade:  # the game's speed; boost = the game's top speed
+            return (1.0 if pad.boost else pad.speed) * self.game_speed * direction
         if pad.boost or pad.speed > 0.98:
             frac = 1.0  # flat out (see env.CRUISE_RANGE): as fast as the body allows
         else:
             frac = CRUISE_RANGE[1] * pad.speed
         return frac * self.spec.speed_max * direction
 
+    @property
+    def v_ema(self) -> np.ndarray:
+        return self.runner.v_ema
+
     def step(self, pad: Pad) -> None:
-        d, spec = self.data, self.spec
+        d = self.data
         self.cam_azimuth -= pad.cam_x * CAM_TURN_RATE * DT
         self.cmd = self.command(pad)
-        xy_before = d.qpos[0:2].copy()
-        obs = spec.observe(d.qpos[None, :], d.qvel[None, :], self.prev_action, self.cmd[None, :])
-        action = self.policy(obs).astype(np.float32)
-        d.ctrl[:] = spec.ctrl(action)[0]
-        for _ in range(DECIMATION):
-            mujoco.mj_step(self.model, d)
-        self.prev_action = action
+        self.runner.step(self.cmd)
         self.t += DT
-        self.v_ema += (DT / 0.4) * ((d.qpos[0:2] - xy_before) / DT - self.v_ema)
 
         s, self.dev = self.oval.nearest(d.qpos[0:2])
         delta = (s - self.last_s + self.oval.length / 2) % self.oval.length - self.oval.length / 2
@@ -234,13 +240,14 @@ def _draw_arrows(scn: mujoco.MjvScene, sess: Session) -> None:
         scn.ngeom += 1
 
 
-def play(name: str, policy_path: str | None = None) -> None:
+def play(name: str, policy_path: str | None = None, game_speed: float | None = None) -> None:
     if sys.platform != "win32":
         raise SystemExit("input is Windows-only for now (XInput / keyboard); "
                          "on macOS the viewer also needs mjpython")
-    sess = Session(name, policy_path)
+    sess = Session(name, policy_path, game_speed)
     inp = WindowsInput()
-    print(f"{name}: input = {inp.describe()}. Close the window to quit.", flush=True)
+    mode = f"arcade, game speed {sess.game_speed:.2f} m/s" if sess.arcade else "stoic"
+    print(f"{name} ({mode}): input = {inp.describe()}. Close the window to quit.", flush=True)
     with mujoco.viewer.launch_passive(sess.model, sess.data, show_left_ui=False,
                                       show_right_ui=False) as viewer:
         viewer.cam.distance = 9 * sess.bl
@@ -269,15 +276,17 @@ def play(name: str, policy_path: str | None = None) -> None:
                 time.sleep(delay)
             else:
                 next_tick = time.perf_counter()  # fell behind: do not try to catch up
-    print(f"log: {sess.save_log()}")
+    print(f"log: {sess.save_log()}  physics rollbacks: {sess.runner.guard.events}")
     if sess.laps:
         print("laps: " + ", ".join(f"{x:.2f}" for x in sess.laps) + f"  best {min(sess.laps):.2f}")
 
 
-def dry_run(name: str, seconds: float, policy_path: str | None = None) -> dict:
+def dry_run(name: str, seconds: float, policy_path: str | None = None,
+            game_speed: float | None = None) -> dict:
     """No window, no person: a scripted 'player' pushes the stick toward the course
     ahead, through the same camera-relative mapping a person would use."""
-    sess = Session(name, policy_path)
+    sess = Session(name, policy_path, game_speed)
+    trigger = 0.7 if sess.arcade else 0.7 / CRUISE_RANGE[1]
 
     def driver() -> Pad:
         pos = sess.data.qpos[0:2]
@@ -288,7 +297,7 @@ def dry_run(name: str, seconds: float, policy_path: str | None = None) -> dict:
         fwd, right = np.array([math.cos(a), math.sin(a)]), np.array([math.sin(a), -math.cos(a)])
         stick = np.array([w @ right, w @ fwd])
         stick /= max(np.linalg.norm(stick), 1e-9)
-        return Pad((float(stick[0]), float(stick[1])), 0.7 / CRUISE_RANGE[1], cam_x=0.3)
+        return Pad((float(stick[0]), float(stick[1])), trigger, cam_x=0.3)
 
     inp = ScriptedInput(driver)
     for _ in range(int(seconds / DT)):
@@ -296,7 +305,9 @@ def dry_run(name: str, seconds: float, policy_path: str | None = None) -> dict:
     log = sess.save_log()
     max_dev = max(r[-1] for r in sess.log)
     return {"laps": [round(x, 2) for x in sess.laps], "max_dev_bl": max_dev,
-            "progress": round(sess.progress / sess.oval.length, 3), "log": str(log)}
+            "progress": round(sess.progress / sess.oval.length, 3), "log": str(log),
+            "mode": sess.runner.mode, "rollbacks": sess.runner.guard.events,
+            "mean_speed": round(float(np.mean([r[6] for r in sess.log[int(2 / DT):]])), 3)}
 
 
 if __name__ == "__main__":
@@ -305,8 +316,10 @@ if __name__ == "__main__":
     p.add_argument("--policy")
     p.add_argument("--dry-run", type=float, metavar="SECONDS",
                    help="no window: scripted player, for testing")
+    p.add_argument("--game-speed", type=float, metavar="MPS",
+                   help="arcade: top speed set by the game (default: arcade.speed_max)")
     a = p.parse_args()
     if a.dry_run:
-        print(dry_run(a.machine, a.dry_run, a.policy))
+        print(dry_run(a.machine, a.dry_run, a.policy, a.game_speed))
     else:
-        play(a.machine, a.policy)
+        play(a.machine, a.policy, a.game_speed)

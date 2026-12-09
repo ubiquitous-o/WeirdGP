@@ -1,0 +1,25 @@
+{
+  "source": {
+    "asset": "adjustable_wrench",
+    "gltf": "adjustable_wrench_1k.gltf",
+    "scale": 1
+  },
+  "parts": [
+    {
+      "name": "body",
+      "collision": "piece",
+      "shrink": 1,
+      "density": 2600.8,
+      "massOverride": null,
+      "color": 0
+    },
+    {
+      "name": "jaw",
+      "collision": "piece",
+      "shrink": 1,
+      "density": 2600.8,
+      "massOverride": null,
+      "color": 1
+    }
+  ]
+}

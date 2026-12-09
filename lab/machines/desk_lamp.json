@@ -3,7 +3,8 @@
   "name": "desk_lamp",
   "class": "middle",
   "note": "Round base, two-segment arm, shade. Swivel at the base, pitch at shoulder, elbow and neck.",
-  "train": { "speed_max": 0.5, "spawn_height": 0.02, "body_length": 0.25 },
+  "arcade": { "speed_max": 0.8 },
+  "train": { "speed_max": 0.5, "spawn_height": 0.02, "body_length": 0.25, "upright": [0, 0, 1] },
   "parts": [
     {
       "name": "base",

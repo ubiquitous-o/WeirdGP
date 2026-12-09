@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>WeirdGP ガレージ</title>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{ "imports": {
+  "three": "./vendor/three/build/three.module.js",
+  "three/addons/": "./vendor/three/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<aside id="left">
+  <h1>ガレージ</h1>
+
+  <section>
+    <h2>1. 読み込み</h2>
+    <label>素材 <select id="assetSel"></select></label>
+    <label>縮尺 <input id="importScale" type="number" value="1" step="0.1" min="0.01"></label>
+    <button id="importBtn">素材を読み込む</button>
+    <label>保存済み機体 <select id="machineSel"></select></label>
+    <button id="openBtn">機体を開く</button>
+  </section>
+
+  <section>
+    <h2>2. ピース（切り分け）</h2>
+    <p class="hint">クリックで選択、Ctrl+クリックで追加選択。Shift+ドラッグで囲んだ範囲を切り出し。H で選択ピースを除外（書き出さない）、Shift+H で全部戻す。</p>
+    <div id="pieceList" class="list"></div>
+    <div class="row"><button id="hideSelBtn" title="H">選択ピースを非表示</button><button id="showAllBtn" title="Shift+H">全部表示</button></div>
+    <div class="row">
+      <button id="splitCompBtn" title="つながっていない部分ごとに分ける">つながりで分割</button>
+      <label class="small">最小 <input id="minTris" type="number" value="2" step="1" min="0">%</label>
+    </div>
+    <div class="row">
+      <select id="cutAxis"><option value="0">X</option><option value="1">Y</option><option value="2" selected>Z</option></select>
+      <input id="cutPos" type="range" min="0" max="1" step="0.001" value="0.5">
+      <button id="cutBtn">平面で切る</button>
+    </div>
+    <div class="row">
+      <button id="undoBtn">元に戻す (Ctrl+Z)</button>
+      <label class="small"><input id="partColors" type="checkbox"> パーツ色</label>
+    </div>
+  </section>
+</aside>
+
+<main>
+  <canvas id="view"></canvas>
+  <div id="selRect"></div>
+  <div id="status"></div>
+  <div id="simBar">
+    <button id="simBtn">物理で動かす</button>
+    <button id="simStop">止める</button>
+    <label class="small"><input id="showBoxes" type="checkbox" checked> 当たり判定</label>
+    <span id="simInfo"></span>
+  </div>
+</main>
+
+<aside id="right">
+  <section>
+    <h2>3. パーツと関節</h2>
+    <div class="row">
+      <input id="newPartName" placeholder="パーツ名 (英小文字)">
+      <button id="addPartBtn">追加</button>
+    </div>
+    <button id="assignBtn">選択ピースを選択中パーツへ</button>
+    <div id="partList" class="list"></div>
+    <div id="partEditor"></div>
+  </section>
+
+  <section>
+    <h2>4. 書き出し</h2>
+    <label>機体名 <input id="machineName" placeholder="stapler2"></label>
+    <label>クラス <select id="machineClass"><option>light</option><option selected>middle</option><option>heavy</option></select></label>
+    <label>学習の最高速 m/s <input id="trainSpeed" type="number" value="0.4" step="0.05"></label>
+    <label>アーケード速度 m/s <input id="arcadeSpeed" type="number" value="0.8" step="0.05"></label>
+    <label title="オフ（標準）なら、この機体の部品同士はすり抜ける（床とはぶつかる）"><input id="selfCollision" type="checkbox"> 部品同士の当たり判定</label>
+    <label>メモ <input id="machineNote"></label>
+    <button id="saveBtn" class="primary">保存 (body.json + glb)</button>
+    <pre id="saveLog"></pre>
+  </section>
+</aside>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

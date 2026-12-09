@@ -1,0 +1,81 @@
+{
+  "source": {
+    "asset": "metal_office_desk",
+    "gltf": "metal_office_desk_1k.gltf",
+    "scale": 1
+  },
+  "parts": [
+    {
+      "name": "desk",
+      "collision": "piece",
+      "shrink": 1,
+      "density": 284.0,
+      "massOverride": null,
+      "color": 0
+    },
+    {
+      "name": "drawer1",
+      "collision": "piece",
+      "shrink": 1,
+      "density": 284.0,
+      "massOverride": null,
+      "color": 1
+    },
+    {
+      "name": "drawer2",
+      "collision": "piece",
+      "shrink": 1,
+      "density": 284.0,
+      "massOverride": null,
+      "color": 2
+    },
+    {
+      "name": "drawer3",
+      "collision": "piece",
+      "shrink": 1,
+      "density": 284.0,
+      "massOverride": null,
+      "color": 3
+    },
+    {
+      "name": "drawer4",
+      "collision": "piece",
+      "shrink": 1,
+      "density": 284.0,
+      "massOverride": null,
+      "color": 4
+    },
+    {
+      "name": "drawer5",
+      "collision": "piece",
+      "shrink": 1,
+      "density": 284.0,
+      "massOverride": null,
+      "color": 5
+    },
+    {
+      "name": "drawer6",
+      "collision": "piece",
+      "shrink": 1,
+      "density": 284.0,
+      "massOverride": null,
+      "color": 6
+    },
+    {
+      "name": "tray1",
+      "collision": "piece",
+      "shrink": 1,
+      "density": 284.0,
+      "massOverride": null,
+      "color": 7
+    },
+    {
+      "name": "tray2",
+      "collision": "piece",
+      "shrink": 1,
+      "density": 284.0,
+      "massOverride": null,
+      "color": 8
+    }
+  ]
+}

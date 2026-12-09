@@ -1,0 +1,254 @@
+{
+  "schema": 1,
+  "name": "ph_patio",
+  "class": "heavy",
+  "note": "Poly Haven outdoor_table_chair_set_01. Two chairs slide in and out on either side of the table.",
+  "arcade": {
+    "speed_max": 0.8
+  },
+  "train": {
+    "speed_max": 0.859,
+    "spawn_height": 0.02,
+    "body_length": 1.7173,
+    "upright": [
+      0,
+      0,
+      1
+    ]
+  },
+  "parts": [
+    {
+      "name": "table",
+      "parent": null,
+      "geoms": [
+        {
+          "type": "box",
+          "size": [
+            0.345842,
+            0.345925,
+            0.362961
+          ],
+          "pos": [
+            -0.024991,
+            -0.023474,
+            0.368898
+          ],
+          "mass": 6.714231,
+          "material": "metal",
+          "rgba": [
+            0.902,
+            0.098,
+            0.2941,
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "name": "chair1",
+      "parent": "table",
+      "geoms": [
+        {
+          "type": "box",
+          "size": [
+            0.28706,
+            0.33059,
+            0.429291
+          ],
+          "pos": [
+            -0.050902,
+            -0.045659,
+            -0.006647
+          ],
+          "mass": 6.299276,
+          "material": "metal",
+          "rgba": [
+            0.2353,
+            0.7059,
+            0.2941,
+            1
+          ]
+        }
+      ],
+      "pos": [
+        0.134675,
+        -0.482412,
+        0.435938
+      ],
+      "joints": [
+        {
+          "name": "chair1",
+          "type": "slide",
+          "axis": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "range": [
+            -0.3,
+            0.1
+          ],
+          "kp": 40300.0,
+          "kv": 806.0,
+          "max_force": 1210.0,
+          "damping": 6.05,
+          "armature": 1.2599
+        }
+      ]
+    },
+    {
+      "name": "chair2",
+      "parent": "table",
+      "geoms": [
+        {
+          "type": "box",
+          "size": [
+            0.24541,
+            0.306145,
+            0.429291
+          ],
+          "pos": [
+            -0.057875,
+            -0.045074,
+            -0.006647
+          ],
+          "mass": 4.987111,
+          "material": "metal",
+          "rgba": [
+            0.2627,
+            0.3882,
+            0.8471,
+            1
+          ]
+        }
+      ],
+      "pos": [
+        0.044675,
+        0.597588,
+        0.435938
+      ],
+      "joints": [
+        {
+          "name": "chair2",
+          "type": "slide",
+          "axis": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "range": [
+            -0.1,
+            0.3
+          ],
+          "kp": 31900.0,
+          "kv": 639.0,
+          "max_force": 958.0,
+          "damping": 4.79,
+          "armature": 0.9974
+        }
+      ]
+    },
+    {
+      "name": "ballast_x",
+      "parent": "table",
+      "pos": [
+        -0.024991,
+        -0.023474,
+        0.368898
+      ],
+      "geoms": [
+        {
+          "type": "sphere",
+          "size": [
+            0.005
+          ],
+          "pos": [
+            0,
+            0,
+            0
+          ],
+          "mass": 0.0018000618,
+          "material": "plastic",
+          "rgba": [
+            1.0,
+            0.35,
+            0.1,
+            0.8
+          ],
+          "collide": false
+        }
+      ],
+      "joints": [
+        {
+          "name": "ballast_x",
+          "type": "slide",
+          "axis": [
+            1,
+            0,
+            0
+          ],
+          "range": [
+            -0.2967,
+            0.2967
+          ],
+          "kp": 1470.0,
+          "kv": 29.4,
+          "max_force": 44.1,
+          "damping": 0.221,
+          "armature": 0.9
+        }
+      ]
+    },
+    {
+      "name": "ballast_y",
+      "parent": "ballast_x",
+      "pos": [
+        0,
+        0,
+        0
+      ],
+      "geoms": [
+        {
+          "type": "sphere",
+          "size": [
+            0.0556
+          ],
+          "pos": [
+            0,
+            0,
+            0
+          ],
+          "mass": 4.500154,
+          "material": "plastic",
+          "rgba": [
+            1.0,
+            0.35,
+            0.1,
+            0.8
+          ],
+          "collide": false
+        }
+      ],
+      "joints": [
+        {
+          "name": "ballast_y",
+          "type": "slide",
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "range": [
+            -0.6869,
+            0.6869
+          ],
+          "kp": 1470.0,
+          "kv": 29.4,
+          "max_force": 44.1,
+          "damping": 0.221,
+          "armature": 0.9
+        }
+      ]
+    }
+  ]
+}

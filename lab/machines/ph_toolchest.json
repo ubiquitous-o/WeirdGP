@@ -1,0 +1,265 @@
+{
+  "schema": 1,
+  "name": "ph_toolchest",
+  "class": "middle",
+  "note": "Poly Haven metal_tool_chest. Lid on the back hinge (rest pose is open; +90 closes).",
+  "arcade": {
+    "speed_max": 0.8
+  },
+  "train": {
+    "speed_max": 0.343,
+    "spawn_height": 0.02,
+    "body_length": 0.685388,
+    "upright": [
+      0,
+      0,
+      1
+    ]
+  },
+  "parts": [
+    {
+      "name": "chest",
+      "parent": null,
+      "geoms": [
+        {
+          "type": "box",
+          "size": [
+            0.342694,
+            0.157828,
+            0.173958
+          ],
+          "pos": [
+            0,
+            -0.017516,
+            0.173958
+          ],
+          "mass": 15.451858,
+          "material": "metal",
+          "rgba": [
+            0.791298,
+            0.009721,
+            0.07036,
+            1
+          ]
+        },
+        {
+          "type": "box",
+          "size": [
+            0.004382,
+            0.06538,
+            0.033201
+          ],
+          "pos": [
+            -0.336385,
+            -0.020588,
+            0.188123
+          ],
+          "mass": 0.015621,
+          "material": "metal",
+          "rgba": [
+            0.791298,
+            0.009721,
+            0.07036,
+            1
+          ]
+        },
+        {
+          "type": "box",
+          "size": [
+            0.004382,
+            0.06538,
+            0.033201
+          ],
+          "pos": [
+            0.336385,
+            -0.020588,
+            0.188123
+          ],
+          "mass": 0.015621,
+          "material": "metal",
+          "rgba": [
+            0.791298,
+            0.009721,
+            0.07036,
+            1
+          ]
+        },
+        {
+          "type": "box",
+          "size": [
+            0.027622,
+            0.027602,
+            0.013599
+          ],
+          "pos": [
+            0.014024,
+            -0.175974,
+            0.302679
+          ],
+          "mass": 0.017027,
+          "material": "metal",
+          "rgba": [
+            0.791298,
+            0.009721,
+            0.07036,
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "name": "lid",
+      "parent": "chest",
+      "geoms": [
+        {
+          "type": "box",
+          "size": [
+            0.330142,
+            0.038917,
+            0.156338
+          ],
+          "pos": [
+            -0.156379,
+            0.032748,
+            0.148284
+          ],
+          "mass": 2.500009,
+          "material": "metal",
+          "rgba": [
+            0.045186,
+            0.456411,
+            0.07036,
+            1
+          ]
+        }
+      ],
+      "pos": [
+        0.156425,
+        0.131912,
+        0.347213
+      ],
+      "joints": [
+        {
+          "name": "lid_1",
+          "type": "hinge",
+          "axis": [
+            1,
+            0,
+            0
+          ],
+          "range": [
+            -90,
+            90
+          ],
+          "kp": 570.0,
+          "kv": 11.4,
+          "max_force": 57.0,
+          "damping": 0.285,
+          "armature": 0.0115
+        }
+      ]
+    },
+    {
+      "name": "ballast_x",
+      "parent": "chest",
+      "pos": [
+        1.5e-05,
+        -0.017696,
+        0.174128
+      ],
+      "geoms": [
+        {
+          "type": "sphere",
+          "size": [
+            0.005
+          ],
+          "pos": [
+            0,
+            0,
+            0
+          ],
+          "mass": 0.0018000135999999998,
+          "material": "plastic",
+          "rgba": [
+            1.0,
+            0.35,
+            0.1,
+            0.8
+          ],
+          "collide": false
+        }
+      ],
+      "joints": [
+        {
+          "name": "ballast_x",
+          "type": "slide",
+          "axis": [
+            1,
+            0,
+            0
+          ],
+          "range": [
+            -0.2742,
+            0.2742
+          ],
+          "kp": 1470.0,
+          "kv": 29.4,
+          "max_force": 44.1,
+          "damping": 0.221,
+          "armature": 0.9
+        }
+      ]
+    },
+    {
+      "name": "ballast_y",
+      "parent": "ballast_x",
+      "pos": [
+        0,
+        0,
+        0
+      ],
+      "geoms": [
+        {
+          "type": "sphere",
+          "size": [
+            0.0305
+          ],
+          "pos": [
+            0,
+            0,
+            0
+          ],
+          "mass": 4.500034,
+          "material": "plastic",
+          "rgba": [
+            1.0,
+            0.35,
+            0.1,
+            0.8
+          ],
+          "collide": false
+        }
+      ],
+      "joints": [
+        {
+          "name": "ballast_y",
+          "type": "slide",
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "range": [
+            -0.1629,
+            0.1629
+          ],
+          "kp": 1470.0,
+          "kv": 29.4,
+          "max_force": 44.1,
+          "damping": 0.221,
+          "armature": 0.9
+        }
+      ]
+    }
+  ]
+}

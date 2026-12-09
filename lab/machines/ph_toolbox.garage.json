@@ -1,0 +1,33 @@
+{
+  "source": {
+    "asset": "metal_toolbox",
+    "gltf": "metal_toolbox_1k.gltf",
+    "scale": 1
+  },
+  "parts": [
+    {
+      "name": "box",
+      "collision": "part",
+      "shrink": 0.6,
+      "density": 3108.9,
+      "massOverride": null,
+      "color": 0
+    },
+    {
+      "name": "lid",
+      "collision": "piece",
+      "shrink": 0.85,
+      "density": 3108.9,
+      "massOverride": null,
+      "color": 1
+    },
+    {
+      "name": "handle",
+      "collision": "piece",
+      "shrink": 1,
+      "density": 3108.9,
+      "massOverride": null,
+      "color": 2
+    }
+  ]
+}

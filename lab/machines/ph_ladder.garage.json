@@ -1,0 +1,25 @@
+{
+  "source": {
+    "asset": "wooden_ladder",
+    "gltf": "wooden_ladder_1k.gltf",
+    "scale": 1
+  },
+  "parts": [
+    {
+      "name": "steps",
+      "collision": "piece",
+      "shrink": 0.75,
+      "density": 423.8,
+      "massOverride": null,
+      "color": 0
+    },
+    {
+      "name": "legs",
+      "collision": "piece",
+      "shrink": 0.85,
+      "density": 423.8,
+      "massOverride": null,
+      "color": 1
+    }
+  ]
+}

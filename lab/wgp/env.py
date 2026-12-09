@@ -29,6 +29,31 @@ FULL_THRESHOLD = 0.95  # |command| above this x speed_max counts as flat out (fl
 BAD_PENALTY = 10.0  # reward when the physics diverges; flat-out progress is uncapped, so
 #                    without this a policy can learn to "run" on numerical blow-ups
 
+# "Rashisa" (design.md 3.1): body.json train.upright names the root-body axis that should
+# point up. Task reward is scaled by how upright the machine is (0 beyond 60 degrees of
+# tilt), plus a small tilt penalty. Machines without it (user machines) are unconstrained.
+UP_COS = 0.5
+W_TILT = 0.5
+# Arcade mode (design.md 2.2): commands span the game's speed range, no flat out.
+ARCADE_RANGE = (0.2, 1.0)
+
+
+def quat_rotate(q: np.ndarray, v: np.ndarray) -> np.ndarray:
+    """Body-frame vectors v (N,3) rotated into the world by q (N,4 wxyz)."""
+    w, u = q[:, :1], q[:, 1:]
+    t = 2.0 * np.cross(u, v)
+    return v + w * t + np.cross(u, t)
+
+
+def upright(quat: np.ndarray, axis: np.ndarray | None):
+    """(dot, factor): cos of the tilt of the body's up axis from world up, and the 0..1
+    factor that gates task reward (and the arcade assist). axis None -> no constraint."""
+    if axis is None:
+        one = np.ones(len(quat))
+        return one, one
+    dot = quat_rotate(quat, np.broadcast_to(axis, (len(quat), 3)))[:, 2]
+    return dot, np.clip((dot - UP_COS) / (1.0 - UP_COS), 0.0, 1.0)
+
 
 def flat_out_reward(v_ema, v_step, direction, speed, vmax):
     """Shared by the CPU and GPU backends (numpy or torch arrays). Returns the tracking
@@ -50,6 +75,52 @@ def quat_rotate_inv(q: np.ndarray, v: np.ndarray) -> np.ndarray:
     return v + w * t + np.cross(u, t)
 
 
+# Drive commands (train --drive): for machines that cannot move sideways (one hinge pushes
+# only in the plane it swings in), the command is "forward speed + yaw rate" along the
+# machine's own heading, like a car, instead of a velocity vector in the world. The game
+# still gives a world velocity; drive_cmd turns it into this with a heading controller.
+DRIVE_W_MAX = 0.8  # rad/s, top yaw-rate command
+DRIVE_K = 2.0  # rad/s of yaw-rate command per rad of heading error
+
+
+def drive_axis(model) -> np.ndarray:
+    """Axis (root frame) of the first joint: the machine's swing axis. Its heading is the
+    floor direction perpendicular to it, which stays put when it tumbles end over end."""
+    if model.njnt < 2:
+        return np.array([0.0, 1.0, 0.0])
+    a = np.array(model.jnt_axis[1], dtype=float)
+    a /= np.linalg.norm(a)
+    if model.jnt_type[1] == mujoco.mjtJoint.mjJNT_SLIDE:  # pushes along the axis itself:
+        c = np.cross(a, [0.0, 0.0, 1.0])  # heading = up x c = a (for a level slide)
+        if np.linalg.norm(c) > 1e-6:
+            return c / np.linalg.norm(c)
+    return a
+
+
+def heading(quat: np.ndarray, axis: np.ndarray) -> np.ndarray:
+    """Heading angle (N,) on the floor: up x (swing axis in the world). Falls back to the
+    body x axis when the swing axis points nearly straight up."""
+    w = quat_rotate(quat, np.broadcast_to(axis, (len(quat), 3)))
+    hx, hy = -w[:, 1], w[:, 0]
+    ok = np.hypot(hx, hy) > 0.3
+    return np.where(ok, np.arctan2(hy, hx), body_yaw(quat))
+
+
+def wrap(a):
+    return (a + np.pi) % (2 * np.pi) - np.pi
+
+
+def drive_cmd(cmd_xy: np.ndarray, head: np.ndarray) -> np.ndarray:
+    """World target velocity (N,2) -> (N,2) [forward speed, yaw rate]: turn toward the
+    target direction, and go forward only as far as the machine already faces it."""
+    speed = np.hypot(cmd_xy[:, 0], cmd_xy[:, 1])
+    err = wrap(np.arctan2(cmd_xy[:, 1], cmd_xy[:, 0]) - head)
+    err = np.where(speed > 0, err, 0.0)
+    v = speed * np.maximum(np.cos(err), 0.0)
+    w = np.clip(DRIVE_K * err, -DRIVE_W_MAX, DRIVE_W_MAX)
+    return np.stack([v, w], axis=1)
+
+
 def body_yaw(q: np.ndarray) -> np.ndarray:
     """Heading of the body x axis projected on the floor."""
     w, x, y, z = q[:, 0], q[:, 1], q[:, 2], q[:, 3]
@@ -59,8 +130,15 @@ def body_yaw(q: np.ndarray) -> np.ndarray:
 class MachineSpec:
     """Everything derived from body.json that both training and runtime need."""
 
-    def __init__(self, body: dict, markers: list[dict] | None = None):
+    def __init__(self, body: dict, markers: list[dict] | None = None, mode: str = "stoic",
+                 drive: bool = False, clock: float = 0.0):
+        """mode "stoic": learned speed (train.speed_max scales commands and observations).
+        mode "arcade": game-set speed with the assist force (arcade.speed_max)."""
         self.body = body
+        self.mode = mode
+        self.drive = drive  # command is [forward speed, yaw rate] (drive_cmd), not world xy
+        axis = body["train"].get("upright")
+        self.up_axis = None if axis is None else np.array(axis, dtype=float)
         self.model = mujoco.MjModel.from_xml_string(build_mjcf(body, markers))
         m = self.model
         joints = joints_of(body)
@@ -69,33 +147,49 @@ class MachineSpec:
         lo, hi = m.actuator_ctrlrange[:, 0], m.actuator_ctrlrange[:, 1]
         self.ctrl_mid = (lo + hi) / 2
         self.ctrl_half = (hi - lo) / 2
-        self.speed_max = float(body["train"]["speed_max"])
+        section = body["arcade"] if mode == "arcade" else body["train"]
+        self.speed_max = float(section["speed_max"])
         self.spawn_height = float(body["train"]["spawn_height"])
         self.obs_dim = 12 + 3 * self.nu
+        self.drive_axis = drive_axis(m)
+        # clock > 0: a rhythm of this many Hz (sin, cos of its phase) is part of the
+        # observation, so a periodic gait (open, close, open...) is easy to find.
+        self.clock = float(clock)
+        if self.clock > 0:
+            self.obs_dim += 2
         self.nstate = mujoco.mj_stateSize(m, mujoco.mjtState.mjSTATE_FULLPHYSICS)
         assert self.nstate == 1 + m.nq + m.nv  # [time, qpos, qvel]
 
     def ctrl(self, action: np.ndarray) -> np.ndarray:
         return self.ctrl_mid + np.clip(action, -1.0, 1.0) * self.ctrl_half
 
-    def observe(self, qpos, qvel, prev_action, cmd_xy) -> np.ndarray:
+    def observe(self, qpos, qvel, prev_action, cmd_xy, t=None) -> np.ndarray:
+        """t: seconds since the machine was (re)spawned, (N,); used when clock > 0."""
         """All arguments batched (N, ...). cmd_xy is the target velocity in the world."""
         quat = qpos[:, 3:7]
         n = len(qpos)
         down = np.tile(np.array([0.0, 0.0, -1.0]), (n, 1))
         cmd3 = np.concatenate([cmd_xy, np.zeros((n, 1))], axis=1)
+        if self.drive:  # cmd_xy is drive_cmd's [forward speed, yaw rate]
+            cmd_obs = np.stack([cmd_xy[:, 0] / self.speed_max, cmd_xy[:, 1] / DRIVE_W_MAX,
+                                np.zeros(n)], axis=1)
+        else:
+            cmd_obs = quat_rotate_inv(quat, cmd3) / self.speed_max
         obs = np.concatenate(
             [
                 quat_rotate_inv(quat, down),
                 quat_rotate_inv(quat, qvel[:, 0:3]) / self.speed_max,
                 qvel[:, 3:6] * 0.25,
-                quat_rotate_inv(quat, cmd3) / self.speed_max,
+                cmd_obs,
                 (qpos[:, 7:] - self.ctrl_mid) / self.ctrl_half,
                 qvel[:, 6:] * 0.1,
                 prev_action,
             ],
             axis=1,
         )
+        if self.clock > 0:
+            ph = 2 * np.pi * self.clock * np.asarray(t, dtype=float).reshape(n)
+            obs = np.concatenate([obs, np.stack([np.sin(ph), np.cos(ph)], axis=1)], axis=1)
         return np.clip(obs, -10.0, 10.0).astype(np.float32)
 
 
@@ -217,7 +311,8 @@ class VecEnv:
         progress = np.where(full, f_progress, progress)
         track = np.exp(-err2 / (0.4 * vmax) ** 2)
         rate = ((action - self.prev_action) ** 2).sum(axis=1)
-        reward = track + progress - 0.005 * rate
+        up_dot, up = upright(self.qpos[:, 3:7], spec.up_axis)
+        reward = up * (track + progress) - W_TILT * (1.0 - up_dot) - 0.005 * rate
         reward[bad] = -BAD_PENALTY  # blowing up the physics must never pay
 
         self.prev_action[:] = action
@@ -234,6 +329,8 @@ class VecEnv:
             "along_ratio": along[speed > 0].mean() / max(speed[speed > 0].mean(), 1e-6),
             "full_speed": along[full].mean() / vmax if full.any() else 0.0,
             "n_bad": int(bad.sum()),
+            "upright": float(up.mean()),
+            "slip": 0.0,
         }
         if timeout.any():  # the trainer bootstraps from the last real observation
             info["final_obs"] = self.observe()[timeout]

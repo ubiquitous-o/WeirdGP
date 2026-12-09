@@ -1,0 +1,25 @@
+{
+  "source": {
+    "asset": "sf_form3",
+    "gltf": "form3.glb",
+    "scale": 0.000376
+  },
+  "parts": [
+    {
+      "name": "body",
+      "collision": "part",
+      "shrink": 1,
+      "density": 2517.1,
+      "massOverride": null,
+      "color": 0
+    },
+    {
+      "name": "case",
+      "collision": "part",
+      "shrink": 0,
+      "density": 2517.1,
+      "massOverride": null,
+      "color": 1
+    }
+  ]
+}

@@ -15,36 +15,33 @@ from pathlib import Path
 import mujoco
 import numpy as np
 
-from .body import DECIMATION, load_body
-from .env import DT, MachineSpec
+from .arcade import Runner
+from .body import load_body
+from .env import DT
 from .ppo import NumpyPolicy
 
-RUNS = Path(__file__).resolve().parent.parent / "runs"
+from .runs import RUNS, resolve
 
 
 def straight(name: str, cmd_frac: float = 1.0, seconds: float = 10.0, headings: int = 8,
              policy_path: str | None = None) -> dict:
     body = load_body(name)
-    spec = MachineSpec(body)
-    m = spec.model
-    policy = NumpyPolicy(policy_path or str(RUNS / name / "policy.npz"))
+    ppath = policy_path or str(resolve(name) / "policy.npz")
+    policy = NumpyPolicy(ppath)
     bl = body["train"]["body_length"]
-    cmd = np.array([[cmd_frac * spec.speed_max, 0.0]])  # always toward +x in the world
-    speeds, t90s = [], []
+    speeds, t90s, rollbacks, mode = [], [], 0, "stoic"
     for k in range(headings):
-        d = mujoco.MjData(m)
+        runner = Runner(body, policy, ppath)
+        spec, m, d, mode = runner.spec, runner.model, runner.data, runner.mode
+        cmd = np.array([cmd_frac * spec.speed_max, 0.0])  # always toward +x in the world
         yaw = 2 * math.pi * k / headings  # body heading relative to the command
         d.qpos[3:7] = [math.cos(yaw / 2), 0, 0, math.sin(yaw / 2)]
         mujoco.mj_forward(m, d)
-        prev = np.zeros((1, spec.nu), dtype=np.float32)
         xs = []
         for _ in range(int(seconds / DT)):
-            obs = spec.observe(d.qpos[None, :], d.qvel[None, :], prev, cmd)
-            prev = policy(obs).astype(np.float32)
-            d.ctrl[:] = spec.ctrl(prev)[0]
-            for _ in range(DECIMATION):
-                mujoco.mj_step(m, d)
+            runner.step(cmd)
             xs.append(d.qpos[0])
+        rollbacks += runner.guard.events
         xs = np.array(xs)
         settle = int(2.0 / DT)  # judge the cruising speed after 2 s
         v = (xs[-1] - xs[settle]) / ((len(xs) - 1 - settle) * DT)
@@ -57,7 +54,9 @@ def straight(name: str, cmd_frac: float = 1.0, seconds: float = 10.0, headings: 
     speeds = np.array(speeds)
     return {
         "machine": name,
-        "command_mps": round(float(cmd[0, 0]), 3),
+        "mode": mode,
+        "guard_rollbacks": rollbacks,
+        "command_mps": round(float(cmd[0]), 3),
         "speed_mps": round(float(speeds.mean()), 3),
         "speed_min_mps": round(float(speeds.min()), 3),
         "speed_body_lengths_per_s": round(float(speeds.mean() / bl), 2),

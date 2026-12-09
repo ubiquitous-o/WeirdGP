@@ -1,0 +1,202 @@
+{
+  "schema": 1,
+  "name": "sf_form3",
+  "class": "middle",
+  "note": "",
+  "arcade": {
+    "speed_max": 0.8
+  },
+  "train": {
+    "speed_max": 0.4,
+    "spawn_height": 0.02,
+    "body_length": 0.19483,
+    "upright": [
+      0,
+      0,
+      1
+    ]
+  },
+  "parts": [
+    {
+      "name": "body",
+      "parent": null,
+      "geoms": [
+        {
+          "type": "box",
+          "size": [
+            0.094798,
+            0.097101,
+            0.093937
+          ],
+          "pos": [
+            -0.046295,
+            -0.109689,
+            0.32889
+          ],
+          "mass": 1.677047,
+          "material": "metal",
+          "rgba": [
+            0.791298,
+            0.009721,
+            0.07036,
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "name": "case",
+      "parent": "body",
+      "geoms": [
+        {
+          "type": "box",
+          "size": [
+            0.002,
+            0.002,
+            0.002
+          ],
+          "pos": [
+            0.015354,
+            -0.091037,
+            -0.050672
+          ],
+          "mass": 0.322985,
+          "material": "metal",
+          "rgba": [
+            0.045186,
+            0.456411,
+            0.07036,
+            1
+          ]
+        }
+      ],
+      "pos": [
+        -0.056417,
+        -0.020106,
+        0.413724
+      ],
+      "joints": [
+        {
+          "name": "case_1",
+          "type": "hinge",
+          "axis": [
+            0.447214,
+            0.894427,
+            0
+          ],
+          "range": [
+            -90,
+            0
+          ],
+          "kp": 219,
+          "kv": 4.38,
+          "max_force": 21.9,
+          "damping": 0.11,
+          "armature": 0.0111
+        }
+      ]
+    },
+    {
+      "name": "ballast_x",
+      "parent": "body",
+      "pos": [
+        -0.046295,
+        -0.109689,
+        0.32889
+      ],
+      "geoms": [
+        {
+          "type": "sphere",
+          "size": [
+            0.005
+          ],
+          "pos": [
+            0,
+            0,
+            0
+          ],
+          "mass": 0.00020000320000000002,
+          "material": "plastic",
+          "rgba": [
+            1.0,
+            0.35,
+            0.1,
+            0.8
+          ],
+          "collide": false
+        }
+      ],
+      "joints": [
+        {
+          "name": "ballast_x",
+          "type": "slide",
+          "axis": [
+            1,
+            0,
+            0
+          ],
+          "range": [
+            -0.0758,
+            0.0758
+          ],
+          "kp": 164.0,
+          "kv": 3.27,
+          "max_force": 4.91,
+          "damping": 0.0245,
+          "armature": 0.1
+        }
+      ]
+    },
+    {
+      "name": "ballast_y",
+      "parent": "ballast_x",
+      "pos": [
+        0,
+        0,
+        0
+      ],
+      "geoms": [
+        {
+          "type": "sphere",
+          "size": [
+            0.0142
+          ],
+          "pos": [
+            0,
+            0,
+            0
+          ],
+          "mass": 0.500008,
+          "material": "plastic",
+          "rgba": [
+            1.0,
+            0.35,
+            0.1,
+            0.8
+          ],
+          "collide": false
+        }
+      ],
+      "joints": [
+        {
+          "name": "ballast_y",
+          "type": "slide",
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "range": [
+            -0.0777,
+            0.0777
+          ],
+          "kp": 164.0,
+          "kv": 3.27,
+          "max_force": 4.91,
+          "damping": 0.0245,
+          "armature": 0.1
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,223 @@
+{
+  "schema": 1,
+  "name": "ph_pliers",
+  "class": "light",
+  "note": "Poly Haven pliers. One half turns on the pin.",
+  "arcade": {
+    "speed_max": 0.8
+  },
+  "train": {
+    "speed_max": 0.05,
+    "spawn_height": 0.02,
+    "body_length": 0.05529,
+    "upright": [
+      0,
+      0,
+      1
+    ]
+  },
+  "parts": [
+    {
+      "name": "a",
+      "parent": null,
+      "geoms": [
+        {
+          "type": "box",
+          "size": [
+            0.020193,
+            0.008993,
+            0.089892
+          ],
+          "pos": [
+            -0.007452,
+            0,
+            0.089892
+          ],
+          "mass": 0.124764,
+          "material": "metal",
+          "rgba": [
+            0.791298,
+            0.009721,
+            0.07036,
+            1
+          ]
+        },
+        {
+          "type": "box",
+          "size": [
+            0.00489,
+            0.004583,
+            0.00489
+          ],
+          "pos": [
+            0,
+            0,
+            0.129864
+          ],
+          "mass": 0.000838,
+          "material": "metal",
+          "rgba": [
+            0.791298,
+            0.009721,
+            0.07036,
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "name": "b",
+      "parent": "a",
+      "geoms": [
+        {
+          "type": "box",
+          "size": [
+            0.020193,
+            0.008993,
+            0.089892
+          ],
+          "pos": [
+            0.008018,
+            0.004583,
+            -0.040294
+          ],
+          "mass": 0.124397,
+          "material": "metal",
+          "rgba": [
+            0.045186,
+            0.456411,
+            0.07036,
+            1
+          ]
+        }
+      ],
+      "pos": [
+        -0.000566,
+        -0.004583,
+        0.130185
+      ],
+      "joints": [
+        {
+          "name": "b_1",
+          "type": "hinge",
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "range": [
+            -90,
+            0
+          ],
+          "kp": 16.1,
+          "kv": 0.322,
+          "max_force": 1.61,
+          "damping": 0.00805,
+          "armature": 0.002
+        }
+      ]
+    },
+    {
+      "name": "ballast_x",
+      "parent": "a",
+      "pos": [
+        -0.007402,
+        0.0,
+        0.090159
+      ],
+      "geoms": [
+        {
+          "type": "sphere",
+          "size": [
+            0.005
+          ],
+          "pos": [
+            0,
+            0,
+            0
+          ],
+          "mass": 2.4999899999999998e-05,
+          "material": "plastic",
+          "rgba": [
+            1.0,
+            0.35,
+            0.1,
+            0.8
+          ],
+          "collide": false
+        }
+      ],
+      "joints": [
+        {
+          "name": "ballast_x",
+          "type": "slide",
+          "axis": [
+            1,
+            0,
+            0
+          ],
+          "range": [
+            -0.0221,
+            0.0221
+          ],
+          "kp": 20.4,
+          "kv": 0.409,
+          "max_force": 0.613,
+          "damping": 0.00307,
+          "armature": 0.0125
+        }
+      ]
+    },
+    {
+      "name": "ballast_y",
+      "parent": "ballast_x",
+      "pos": [
+        0,
+        0,
+        0
+      ],
+      "geoms": [
+        {
+          "type": "sphere",
+          "size": [
+            0.005
+          ],
+          "pos": [
+            0,
+            0,
+            0
+          ],
+          "mass": 0.0625,
+          "material": "plastic",
+          "rgba": [
+            1.0,
+            0.35,
+            0.1,
+            0.8
+          ],
+          "collide": false
+        }
+      ],
+      "joints": [
+        {
+          "name": "ballast_y",
+          "type": "slide",
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "range": [
+            -0.0072,
+            0.0072
+          ],
+          "kp": 20.4,
+          "kv": 0.409,
+          "max_force": 0.613,
+          "damping": 0.00307,
+          "armature": 0.0125
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "source": {
+    "asset": "CashRegister_01",
+    "gltf": "CashRegister_01_1k.gltf",
+    "scale": 1
+  },
+  "parts": [
+    {
+      "name": "body",
+      "collision": "piece",
+      "shrink": 1,
+      "density": 394.5,
+      "massOverride": null,
+      "color": 0
+    },
+    {
+      "name": "drawer",
+      "collision": "piece",
+      "shrink": 1,
+      "density": 2794.6,
+      "massOverride": null,
+      "color": 1
+    }
+  ]
+}

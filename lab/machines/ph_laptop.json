@@ -1,0 +1,202 @@
+{
+  "schema": 1,
+  "name": "ph_laptop",
+  "class": "middle",
+  "note": "Poly Haven classic_laptop. Screen hinge at the back edge.",
+  "arcade": {
+    "speed_max": 0.8
+  },
+  "train": {
+    "speed_max": 0.326,
+    "spawn_height": 0.02,
+    "body_length": 0.651935,
+    "upright": [
+      0,
+      0,
+      1
+    ]
+  },
+  "parts": [
+    {
+      "name": "base",
+      "parent": null,
+      "geoms": [
+        {
+          "type": "box",
+          "size": [
+            0.293371,
+            0.218674,
+            0.045605
+          ],
+          "pos": [
+            0,
+            0,
+            0.050673
+          ],
+          "mass": 3.501115,
+          "material": "rubber",
+          "rgba": [
+            0.791298,
+            0.009721,
+            0.07036,
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "name": "screen",
+      "parent": "base",
+      "geoms": [
+        {
+          "type": "box",
+          "size": [
+            0.275731,
+            0.022104,
+            0.198046
+          ],
+          "pos": [
+            0.001647,
+            0.002606,
+            0.218999
+          ],
+          "mass": 1.500293,
+          "material": "plastic",
+          "rgba": [
+            0.045186,
+            0.456411,
+            0.07036,
+            1
+          ]
+        }
+      ],
+      "pos": [
+        -0.000142,
+        0.201093,
+        0.090817
+      ],
+      "joints": [
+        {
+          "name": "screen",
+          "type": "hinge",
+          "axis": [
+            1,
+            0,
+            0
+          ],
+          "range": [
+            -90,
+            85
+          ],
+          "kp": 693.0,
+          "kv": 13.9,
+          "max_force": 69.3,
+          "damping": 0.346,
+          "armature": 0.0144
+        }
+      ]
+    },
+    {
+      "name": "ballast_x",
+      "parent": "base",
+      "pos": [
+        0.0,
+        0.0,
+        0.050673
+      ],
+      "geoms": [
+        {
+          "type": "sphere",
+          "size": [
+            0.005
+          ],
+          "pos": [
+            0,
+            0,
+            0
+          ],
+          "mass": 0.0005001408,
+          "material": "plastic",
+          "rgba": [
+            1.0,
+            0.35,
+            0.1,
+            0.8
+          ],
+          "collide": false
+        }
+      ],
+      "joints": [
+        {
+          "name": "ballast_x",
+          "type": "slide",
+          "axis": [
+            1,
+            0,
+            0
+          ],
+          "range": [
+            -0.2347,
+            0.2347
+          ],
+          "kp": 409.0,
+          "kv": 8.18,
+          "max_force": 12.3,
+          "damping": 0.0613,
+          "armature": 0.2501
+        }
+      ]
+    },
+    {
+      "name": "ballast_y",
+      "parent": "ballast_x",
+      "pos": [
+        0,
+        0,
+        0
+      ],
+      "geoms": [
+        {
+          "type": "sphere",
+          "size": [
+            0.0333
+          ],
+          "pos": [
+            0,
+            0,
+            0
+          ],
+          "mass": 1.250352,
+          "material": "plastic",
+          "rgba": [
+            1.0,
+            0.35,
+            0.1,
+            0.8
+          ],
+          "collide": false
+        }
+      ],
+      "joints": [
+        {
+          "name": "ballast_y",
+          "type": "slide",
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "range": [
+            -0.1778,
+            0.1778
+          ],
+          "kp": 409.0,
+          "kv": 8.18,
+          "max_force": 12.3,
+          "damping": 0.0613,
+          "armature": 0.2501
+        }
+      ]
+    }
+  ]
+}

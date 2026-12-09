@@ -3,7 +3,8 @@
   "name": "stapler",
   "class": "light",
   "note": "Base plate + top arm. The arm opens past 180 deg (tacking mode) so it can reach the floor behind the pivot, and twists a little sideways for steering.",
-  "train": { "speed_max": 0.3, "spawn_height": 0.02, "body_length": 0.17 },
+  "arcade": { "speed_max": 0.8 },
+  "train": { "speed_max": 0.3, "spawn_height": 0.02, "body_length": 0.17, "upright": [0, 0, 1] },
   "parts": [
     {
       "name": "base",

@@ -21,7 +21,8 @@ import mujoco.viewer
 import numpy as np
 
 from .env import CRUISE_RANGE
-from .play import RUNS, Pad, Session, _draw_arrows
+from .play import Pad, Session, _draw_arrows
+from .runs import resolve
 
 
 def _latest_log(run_dir: Path) -> str:
@@ -37,7 +38,7 @@ def _latest_log(run_dir: Path) -> str:
 
 
 def watch(name: str, run: str | None, speed_frac: float) -> None:
-    run_dir = RUNS / (run or name)
+    run_dir = resolve(run or name)
     policy_file = run_dir / "policy.npz"
     while not policy_file.exists():
         print(f"waiting for {policy_file} ...", flush=True)
@@ -53,7 +54,7 @@ def watch(name: str, run: str | None, speed_frac: float) -> None:
                 return
             from .ppo import NumpyPolicy
 
-            sess.policy = NumpyPolicy(str(policy_file))
+            sess.runner.policy = NumpyPolicy(str(policy_file))
             z = np.load(policy_file)
             meta = ast.literal_eval(str(z["meta"]))
             mtime, n_loads = t, n_loads + 1
@@ -76,7 +77,8 @@ def watch(name: str, run: str | None, speed_frac: float) -> None:
         stick = np.array([w @ right, w @ fwd])
         stick /= max(np.linalg.norm(stick), 1e-9)
         full = speed_frac >= 1.0
-        return Pad((float(stick[0]), float(stick[1])), speed_frac / CRUISE_RANGE[1], boost=full)
+        trigger = speed_frac if sess.arcade else speed_frac / CRUISE_RANGE[1]
+        return Pad((float(stick[0]), float(stick[1])), trigger, boost=full)
 
     print(f"watching {policy_file} (close the window to quit)", flush=True)
     with mujoco.viewer.launch_passive(sess.model, sess.data, show_left_ui=False,

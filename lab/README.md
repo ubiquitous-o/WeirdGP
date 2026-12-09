@@ -53,6 +53,20 @@ uv run python -m wgp.check --gpu
 - GPU 版は float32、CPU 版は float64 なので軌跡は少しずつずれる。`check --gpu` は観測の式が一致するか（`OK`）と、同じ行動で軌跡がどれだけ離れるかを表示する
 - 設計（design.md 4.1）どおり、評価（`course`）は常に CPU 版で行う。CPU 版で微調整するときは `--init <run>` で GPU の学習結果から始められる
 
+### ガレージ（メッシュから機体を作る）
+
+```bash
+uv run python -m wgp.assets classic_laptop vintage_stapler   # Poly Haven から assets/ へ（git 管理外）
+uv run python -m wgp.garage                                  # http://127.0.0.1:8765
+```
+
+1. 素材を読み込む（glTF の y 上を MuJoCo の z 上に回し、床に置いて中心を原点へ）
+2. ピースを切り分ける。「つながりで分割」は離れたメッシュごとに分ける（最小 % 未満の小片は近い塊に混ぜる）。「平面で切る」は X/Y/Z 平面で、Shift+ドラッグは画面上で囲んだ三角形を切り出す。H で除外（書き出さない）
+3. パーツを作ってピースを割り当てる。最初のパーツが本体（自由に動く）。子パーツに関節を付け、支点はクリックか数値で、軸は X/Y/Z。「試す」スライダで動きを確認
+4. 当たり判定はパーツごとの箱（1箱 or ピースごと）。質量は密度×箱の体積か直接入力。関節の力は「力を質量から推定」
+5. 「物理で動かす」でサーバの MuJoCo が関節を揺らした結果を再生する（破綻すれば警告）
+6. 保存すると `machines/<名前>.json`（body.json）、`.glb`（見た目、パーツごとに1ノード、z 上・メートル）、`.garage.json`（編集用の設定）ができる。保存済みの機体は開き直して編集できる
+
 ## 構成
 
 | ファイル | 役割 |
@@ -65,6 +79,8 @@ uv run python -m wgp.check --gpu
 | `wgp/train.py` | 学習ループ |
 | `wgp/course.py` | 楕円コース、NPC ドライバー、完走判定、描画 |
 | `wgp/check.py` | 学習経路と本番経路の軌跡一致テスト |
+| `wgp/assets.py` | Poly Haven の CC0 モデルを `assets/<id>/` に取得（出典を `source.json` に記録） |
+| `wgp/garage.py`, `garage/` | ガレージ（メッシュ → 機体の編集ツール）。サーバは保存・検証・物理プレビュー |
 
 ## 合格条件
 

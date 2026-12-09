@@ -1,0 +1,25 @@
+{
+  "source": {
+    "asset": "classic_laptop",
+    "gltf": "classic_laptop_1k.gltf",
+    "scale": 1
+  },
+  "parts": [
+    {
+      "name": "base",
+      "collision": "part",
+      "shrink": 0.9,
+      "density": 155.0,
+      "massOverride": null,
+      "color": 0
+    },
+    {
+      "name": "screen",
+      "collision": "part",
+      "shrink": 0.85,
+      "density": 195.2,
+      "massOverride": null,
+      "color": 1
+    }
+  ]
+}

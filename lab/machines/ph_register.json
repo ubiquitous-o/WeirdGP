@@ -1,0 +1,202 @@
+{
+  "schema": 1,
+  "name": "ph_register",
+  "class": "middle",
+  "note": "Poly Haven CashRegister_01. Cash drawer slides out the front.",
+  "arcade": {
+    "speed_max": 0.8
+  },
+  "train": {
+    "speed_max": 0.312,
+    "spawn_height": 0.02,
+    "body_length": 0.6242,
+    "upright": [
+      0,
+      0,
+      1
+    ]
+  },
+  "parts": [
+    {
+      "name": "body",
+      "parent": null,
+      "geoms": [
+        {
+          "type": "box",
+          "size": [
+            0.300245,
+            0.218034,
+            0.310678
+          ],
+          "pos": [
+            0.0,
+            0.094069,
+            0.310678
+          ],
+          "mass": 23.000783,
+          "material": "metal",
+          "rgba": [
+            0.902,
+            0.098,
+            0.2941,
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "name": "drawer",
+      "parent": "body",
+      "geoms": [
+        {
+          "type": "box",
+          "size": [
+            0.210383,
+            0.163645,
+            0.053452
+          ],
+          "pos": [
+            0.017514,
+            -0.02707,
+            0.005234
+          ],
+          "mass": 1.999993,
+          "material": "metal",
+          "rgba": [
+            0.2353,
+            0.7059,
+            0.2941,
+            1
+          ]
+        }
+      ],
+      "pos": [
+        -0.075063,
+        -0.121388,
+        0.06782
+      ],
+      "joints": [
+        {
+          "name": "drawer",
+          "type": "slide",
+          "axis": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "range": [
+            -0.02,
+            0.19
+          ],
+          "kp": 6720.0,
+          "kv": 134.0,
+          "max_force": 202.0,
+          "damping": 1.01,
+          "armature": 0.4
+        }
+      ]
+    },
+    {
+      "name": "ballast_x",
+      "parent": "body",
+      "pos": [
+        0.0,
+        0.094069,
+        0.310678
+      ],
+      "geoms": [
+        {
+          "type": "sphere",
+          "size": [
+            0.005
+          ],
+          "pos": [
+            0,
+            0,
+            0
+          ],
+          "mass": 0.0025000776,
+          "material": "plastic",
+          "rgba": [
+            1.0,
+            0.35,
+            0.1,
+            0.8
+          ],
+          "collide": false
+        }
+      ],
+      "joints": [
+        {
+          "name": "ballast_x",
+          "type": "slide",
+          "axis": [
+            1,
+            0,
+            0
+          ],
+          "range": [
+            -0.2402,
+            0.2402
+          ],
+          "kp": 2040.0,
+          "kv": 40.9,
+          "max_force": 61.3,
+          "damping": 0.307,
+          "armature": 1.25
+        }
+      ]
+    },
+    {
+      "name": "ballast_y",
+      "parent": "ballast_x",
+      "pos": [
+        0,
+        0,
+        0
+      ],
+      "geoms": [
+        {
+          "type": "sphere",
+          "size": [
+            0.045
+          ],
+          "pos": [
+            0,
+            0,
+            0
+          ],
+          "mass": 6.250194,
+          "material": "plastic",
+          "rgba": [
+            1.0,
+            0.35,
+            0.1,
+            0.8
+          ],
+          "collide": false
+        }
+      ],
+      "joints": [
+        {
+          "name": "ballast_y",
+          "type": "slide",
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "range": [
+            -0.2497,
+            0.2497
+          ],
+          "kp": 2040.0,
+          "kv": 40.9,
+          "max_force": 61.3,
+          "damping": 0.307,
+          "armature": 1.25
+        }
+      ]
+    }
+  ]
+}

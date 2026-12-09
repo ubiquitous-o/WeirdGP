@@ -18,6 +18,26 @@ CC0 を第一候補、CC BY をクレジット付きで可、NC / ND / 研究用
 
 デスクライトと引き出しの2点は、CC0 表記とリグ付き表記をぼく自身でもページ上で確認した。それ以外は調査エージェントがページを開いて確認したもの。
 
+## Poly Haven 候補のパーツ構成（2026-12-08 調査）
+
+Poly Haven の API で 1k の glTF の構造（ノードとメッシュ）を読んで確認した。メッシュ本体はまだダウンロードしていない。Poly Haven は全モデル CC0。寸法は Poly Haven の表記（mm）。
+
+| モデル | 寸法 (mm) | ポリゴン | 別パーツになっている可動部 | 判定 |
+|---|---|---|---|---|
+| [classic_laptop](https://polyhaven.com/a/classic_laptop) | 652×486×543 | 14K | 本体（キーボード）、画面、スタンド | ◎ 画面のヒンジがそのまま使える |
+| [vintage_stapler](https://polyhaven.com/a/vintage_stapler) | 208×47×95 | 4K | 上アーム、台座（＋針） | ◎ アームのヒンジ。ラベルの確認は必要 |
+| [metal_toolbox](https://polyhaven.com/a/metal_toolbox) | 400×292×347 | 14K | 本体、蓋（取っ手と留め具が子）、中トレイ | ◎ 蓋のヒンジ、取っ手、トレイ |
+| [vintage_wooden_drawer_01](https://polyhaven.com/a/vintage_wooden_drawer_01) | 1715×1007×1091 | 5K | 本体、引き出し6個 | ◎ スライド6本。重量級 |
+| [metal_office_desk](https://polyhaven.com/a/metal_office_desk) | 2000×947×788 | 7K | 天板と脚、引き出し6個、トレイ2個 | ◎ スライド多数。最重量級 |
+| [electric_stove](https://polyhaven.com/a/electric_stove) | 503×648×859 | 14K | 本体、扉、扉のヒンジ部品、つまみ6個、網、天板 | ○ 扉のヒンジ。つまみは回転機構禁止なので可動範囲を絞るか固定 |
+| [wooden_ladder](https://polyhaven.com/a/wooden_ladder) | 959×500×1335 | 8K | 支柱側と踏み板側（脚立の2枚） | ○ 開閉ヒンジ1つ。1自由度なので旋回は要検証 |
+| [vintage_lighter](https://polyhaven.com/a/vintage_lighter) | 82×14×66 | 3K | 本体、ヒンジ、ハンマー、フリント | ○ 蓋の開閉。蓋が本体と一体かは要確認。最小（8cm） |
+| [CashRegister_01](https://polyhaven.com/a/CashRegister_01) | 600×624×621 | 10K | 本体、引き出し | △ スライド1本だけ。重心移動で進めるかは要検証 |
+| [desk_lamp_arm_01](https://polyhaven.com/a/desk_lamp_arm_01) | 617×408×879 | 26K | glTF は一体メッシュ（リグなし） | △ ページはリグ付き表記。リグは .blend にだけあると見られる。.blend を見て骨ごとに切り分ける |
+| [mid_century_lounge_chair](https://polyhaven.com/a/mid_century_lounge_chair) | 1009×1190×1169 | 6K | 一体メッシュ | × Blender で手で切る必要あり。元々の可動部もない |
+| [utility_box_02](https://polyhaven.com/a/utility_box_02) | 920×432×1120 | 6K | 一体メッシュ | × 扉が分かれていない。手で切る |
+| [korean_public_payphone_01](https://polyhaven.com/a/korean_public_payphone_01) | 401×301×740 | 48K | 一体メッシュ | × 受話器も一体。実在の事業者ロゴの有無も要確認 |
+
 ## 代替候補
 
 | 機体 | モデル | 作者 | ライセンス | メモ |
