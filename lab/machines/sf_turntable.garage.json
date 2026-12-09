@@ -1,0 +1,41 @@
+{
+  "source": {
+    "asset": "sf_turntable",
+    "gltf": "turntable.glb",
+    "scale": 1
+  },
+  "parts": [
+    {
+      "name": "body",
+      "collision": "piece",
+      "shrink": 0.85,
+      "density": 321.2,
+      "massOverride": null,
+      "color": 0
+    },
+    {
+      "name": "vinyl",
+      "collision": "piece",
+      "shrink": 0.05,
+      "density": 5084.0,
+      "massOverride": null,
+      "color": 1
+    },
+    {
+      "name": "arm",
+      "collision": "piece",
+      "shrink": 0.001,
+      "density": 3967.8,
+      "massOverride": null,
+      "color": 2
+    },
+    {
+      "name": "rid",
+      "collision": "piece",
+      "shrink": 1,
+      "density": 508.5,
+      "massOverride": null,
+      "color": 3
+    }
+  ]
+}

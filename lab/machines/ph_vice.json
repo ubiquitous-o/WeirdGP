@@ -1,0 +1,275 @@
+{
+  "schema": 1,
+  "name": "ph_vice",
+  "class": "middle",
+  "note": "Poly Haven bench_vice_01. Moving jaw slides on the screw; the tommy bar turns about it.",
+  "arcade": {
+    "speed_max": 0.8
+  },
+  "train": {
+    "speed_max": 0.198,
+    "spawn_height": 0.02,
+    "body_length": 0.3957,
+    "upright": [
+      0,
+      0,
+      1
+    ]
+  },
+  "parts": [
+    {
+      "name": "frame",
+      "parent": null,
+      "geoms": [
+        {
+          "type": "box",
+          "size": [
+            0.100241,
+            0.136592,
+            0.099761
+          ],
+          "pos": [
+            0.0,
+            -0.00853,
+            0.185388
+          ],
+          "mass": 3.344413,
+          "material": "metal",
+          "rgba": [
+            0.902,
+            0.098,
+            0.2941,
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "name": "jaw",
+      "parent": "frame",
+      "geoms": [
+        {
+          "type": "box",
+          "size": [
+            0.066875,
+            0.183236,
+            0.076006
+          ],
+          "pos": [
+            -0.000117,
+            -0.002009,
+            -0.084034
+          ],
+          "mass": 2.601714,
+          "material": "metal",
+          "rgba": [
+            0.2353,
+            0.7059,
+            0.2941,
+            1
+          ]
+        },
+        {
+          "type": "box",
+          "size": [
+            0.014789,
+            0.016332,
+            0.014476
+          ],
+          "pos": [
+            -0.002019,
+            -0.198162,
+            -0.122882
+          ],
+          "mass": 0.009767,
+          "material": "metal",
+          "rgba": [
+            0.2353,
+            0.7059,
+            0.2941,
+            1
+          ]
+        }
+      ],
+      "pos": [
+        0.000117,
+        0.016634,
+        0.285586
+      ],
+      "joints": [
+        {
+          "name": "jaw",
+          "type": "slide",
+          "axis": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "range": [
+            -0.1,
+            0.03
+          ],
+          "kp": 8680.0,
+          "kv": 174.0,
+          "max_force": 261.0,
+          "damping": 1.3,
+          "armature": 0.5311
+        }
+      ]
+    },
+    {
+      "name": "bar",
+      "parent": "jaw",
+      "geoms": [
+        {
+          "type": "box",
+          "size": [
+            0.00896,
+            0.008892,
+            0.099645
+          ],
+          "pos": [
+            0.000206,
+            -0.016531,
+            -0.147941
+          ],
+          "mass": 0.04423,
+          "material": "metal",
+          "rgba": [
+            0.2627,
+            0.3882,
+            0.8471,
+            1
+          ]
+        }
+      ],
+      "pos": [
+        -0.002,
+        -0.181,
+        -0.038
+      ],
+      "joints": [
+        {
+          "name": "bar",
+          "type": "hinge",
+          "axis": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "range": [
+            -120,
+            120
+          ],
+          "kp": 29.0,
+          "kv": 0.581,
+          "max_force": 2.9,
+          "damping": 0.0145,
+          "armature": 0.002
+        }
+      ]
+    },
+    {
+      "name": "ballast_x",
+      "parent": "frame",
+      "pos": [
+        0.0,
+        -0.00853,
+        0.185388
+      ],
+      "geoms": [
+        {
+          "type": "sphere",
+          "size": [
+            0.005
+          ],
+          "pos": [
+            0,
+            0,
+            0
+          ],
+          "mass": 0.0006000124,
+          "material": "plastic",
+          "rgba": [
+            1.0,
+            0.35,
+            0.1,
+            0.8
+          ],
+          "collide": false
+        }
+      ],
+      "joints": [
+        {
+          "name": "ballast_x",
+          "type": "slide",
+          "axis": [
+            1,
+            0,
+            0
+          ],
+          "range": [
+            -0.0802,
+            0.0802
+          ],
+          "kp": 491.0,
+          "kv": 9.81,
+          "max_force": 14.7,
+          "damping": 0.0736,
+          "armature": 0.3
+        }
+      ]
+    },
+    {
+      "name": "ballast_y",
+      "parent": "ballast_x",
+      "pos": [
+        0,
+        0,
+        0
+      ],
+      "geoms": [
+        {
+          "type": "sphere",
+          "size": [
+            0.015
+          ],
+          "pos": [
+            0,
+            0,
+            0
+          ],
+          "mass": 1.500031,
+          "material": "plastic",
+          "rgba": [
+            1.0,
+            0.35,
+            0.1,
+            0.8
+          ],
+          "collide": false
+        }
+      ],
+      "joints": [
+        {
+          "name": "ballast_y",
+          "type": "slide",
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "range": [
+            -0.1583,
+            0.1583
+          ],
+          "kp": 491.0,
+          "kv": 9.81,
+          "max_force": 14.7,
+          "damping": 0.0736,
+          "armature": 0.3
+        }
+      ]
+    }
+  ]
+}

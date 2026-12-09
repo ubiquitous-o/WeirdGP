@@ -1,0 +1,33 @@
+{
+  "source": {
+    "asset": "outdoor_table_chair_set_01",
+    "gltf": "outdoor_table_chair_set_01_1k.gltf",
+    "scale": 1
+  },
+  "parts": [
+    {
+      "name": "table",
+      "collision": "piece",
+      "shrink": 1,
+      "density": 966.4,
+      "massOverride": null,
+      "color": 0
+    },
+    {
+      "name": "chair1",
+      "collision": "piece",
+      "shrink": 1,
+      "density": 966.4,
+      "massOverride": null,
+      "color": 1
+    },
+    {
+      "name": "chair2",
+      "collision": "piece",
+      "shrink": 1,
+      "density": 966.4,
+      "massOverride": null,
+      "color": 2
+    }
+  ]
+}

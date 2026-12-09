@@ -1,0 +1,33 @@
+{
+  "source": {
+    "asset": "electric_stove",
+    "gltf": "electric_stove_1k.gltf",
+    "scale": 1
+  },
+  "parts": [
+    {
+      "name": "stove",
+      "collision": "piece",
+      "shrink": 1,
+      "density": 222.2,
+      "massOverride": null,
+      "color": 0
+    },
+    {
+      "name": "door_low",
+      "collision": "piece",
+      "shrink": 1,
+      "density": 1122.4,
+      "massOverride": null,
+      "color": 1
+    },
+    {
+      "name": "door_high",
+      "collision": "piece",
+      "shrink": 1,
+      "density": 690.5,
+      "massOverride": null,
+      "color": 2
+    }
+  ]
+}

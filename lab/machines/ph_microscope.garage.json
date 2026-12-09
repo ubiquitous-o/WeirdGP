@@ -1,0 +1,33 @@
+{
+  "source": {
+    "asset": "vintage_microscope",
+    "gltf": "vintage_microscope_1k.gltf",
+    "scale": 1
+  },
+  "parts": [
+    {
+      "name": "base",
+      "collision": "part",
+      "shrink": 0.7,
+      "density": 2779.3,
+      "massOverride": null,
+      "color": 0
+    },
+    {
+      "name": "arm",
+      "collision": "piece",
+      "shrink": 0.5,
+      "density": 2779.3,
+      "massOverride": null,
+      "color": 1
+    },
+    {
+      "name": "mirror",
+      "collision": "piece",
+      "shrink": 1,
+      "density": 2779.3,
+      "massOverride": null,
+      "color": 2
+    }
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "source": {
+    "asset": "vintage_lighter",
+    "gltf": "vintage_lighter_1k.gltf",
+    "scale": 1
+  },
+  "parts": [
+    {
+      "name": "body",
+      "collision": "part",
+      "shrink": 0.75,
+      "density": 2263.0,
+      "massOverride": null,
+      "color": 0
+    },
+    {
+      "name": "lid",
+      "collision": "part",
+      "shrink": 0.85,
+      "density": 8487.3,
+      "massOverride": null,
+      "color": 1
+    }
+  ]
+}

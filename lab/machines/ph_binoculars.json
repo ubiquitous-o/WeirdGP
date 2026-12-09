@@ -1,0 +1,234 @@
+{
+  "schema": 1,
+  "name": "ph_binoculars",
+  "class": "light",
+  "note": "Poly Haven binoculars. Both barrels fold about the centre column. Strap left out.",
+  "arcade": {
+    "speed_max": 0.8
+  },
+  "train": {
+    "speed_max": 0.076,
+    "spawn_height": 0.02,
+    "body_length": 0.152302,
+    "upright": [
+      0,
+      0,
+      1
+    ]
+  },
+  "parts": [
+    {
+      "name": "column",
+      "parent": null,
+      "geoms": [
+        {
+          "type": "box",
+          "size": [
+            0.00975,
+            0.025748,
+            0.009998
+          ],
+          "pos": [
+            0,
+            2.6e-05,
+            0.048313
+          ],
+          "mass": 0.029027,
+          "material": "metal",
+          "rgba": [
+            0.791298,
+            0.009721,
+            0.07036,
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "name": "right",
+      "parent": "column",
+      "geoms": [
+        {
+          "type": "box",
+          "size": [
+            0.026653,
+            0.041211,
+            0.02075
+          ],
+          "pos": [
+            0,
+            0,
+            0
+          ],
+          "mass": 0.285489,
+          "material": "metal",
+          "rgba": [
+            0.056128,
+            0.124772,
+            0.686685,
+            1
+          ]
+        }
+      ],
+      "pos": [
+        -0.038075,
+        0,
+        0.029643
+      ]
+    },
+    {
+      "name": "left",
+      "parent": "column",
+      "geoms": [
+        {
+          "type": "box",
+          "size": [
+            0.028557,
+            0.044155,
+            0.022232
+          ],
+          "pos": [
+            0.038075,
+            -0.039587,
+            -0.018116
+          ],
+          "mass": 0.285489,
+          "material": "metal",
+          "rgba": [
+            0.056128,
+            0.124772,
+            0.686685,
+            1
+          ]
+        }
+      ],
+      "pos": [
+        0,
+        0.039587,
+        0.047759
+      ],
+      "joints": [
+        {
+          "name": "left_1",
+          "type": "hinge",
+          "axis": [
+            0,
+            -0.995037,
+            0.099504
+          ],
+          "range": [
+            -45,
+            45
+          ],
+          "kp": 16.8,
+          "kv": 0.336,
+          "max_force": 1.68,
+          "damping": 0.00841,
+          "armature": 0.002
+        }
+      ]
+    },
+    {
+      "name": "ballast_x",
+      "parent": "column",
+      "pos": [
+        0.0,
+        2.6e-05,
+        0.048313
+      ],
+      "geoms": [
+        {
+          "type": "sphere",
+          "size": [
+            0.005
+          ],
+          "pos": [
+            0,
+            0,
+            0
+          ],
+          "mass": 6.00005e-05,
+          "material": "plastic",
+          "rgba": [
+            1.0,
+            0.35,
+            0.1,
+            0.8
+          ],
+          "collide": false
+        }
+      ],
+      "joints": [
+        {
+          "name": "ballast_x",
+          "type": "slide",
+          "axis": [
+            1,
+            0,
+            0
+          ],
+          "range": [
+            -0.0525,
+            0.0525
+          ],
+          "kp": 49.1,
+          "kv": 0.981,
+          "max_force": 1.47,
+          "damping": 0.00736,
+          "armature": 0.03
+        }
+      ]
+    },
+    {
+      "name": "ballast_y",
+      "parent": "ballast_x",
+      "pos": [
+        0,
+        0,
+        0
+      ],
+      "geoms": [
+        {
+          "type": "sphere",
+          "size": [
+            0.0066
+          ],
+          "pos": [
+            0,
+            0,
+            0
+          ],
+          "mass": 0.150001,
+          "material": "plastic",
+          "rgba": [
+            1.0,
+            0.35,
+            0.1,
+            0.8
+          ],
+          "collide": false
+        }
+      ],
+      "joints": [
+        {
+          "name": "ballast_y",
+          "type": "slide",
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "range": [
+            -0.0353,
+            0.0353
+          ],
+          "kp": 49.1,
+          "kv": 0.981,
+          "max_force": 1.47,
+          "damping": 0.00736,
+          "armature": 0.03
+        }
+      ]
+    }
+  ]
+}

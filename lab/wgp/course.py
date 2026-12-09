@@ -13,11 +13,12 @@ from pathlib import Path
 import mujoco
 import numpy as np
 
-from .body import DECIMATION, load_body
-from .env import DT, MachineSpec
+from .arcade import Runner
+from .body import load_body
+from .env import DT
 from .ppo import NumpyPolicy
 
-RUNS = Path(__file__).resolve().parent.parent / "runs"
+from .runs import RUNS, resolve
 
 
 class Oval:
@@ -73,10 +74,9 @@ def run_lap(name: str, speed_frac: float = 0.7, lookahead_bl: float = 3.0, video
     body = load_body(name)
     bl = body["train"]["body_length"]
     oval = Oval(bl)
-    spec = MachineSpec(body, oval.markers())
-    model = spec.model
-    data = mujoco.MjData(model)
-    policy = NumpyPolicy(policy_path or str(RUNS / name / "policy.npz"))
+    ppath = policy_path or str(resolve(name) / "policy.npz")
+    runner = Runner(body, NumpyPolicy(ppath), ppath, oval.markers())
+    spec, model, data = runner.spec, runner.model, runner.data
 
     start, ahead = oval.point(0.0), oval.point(0.01)
     yaw = math.atan2(*(ahead - start)[::-1])
@@ -86,7 +86,6 @@ def run_lap(name: str, speed_frac: float = 0.7, lookahead_bl: float = 3.0, video
 
     speed = speed_frac * spec.speed_max
     time_limit = 4 * oval.length / speed
-    prev_action = np.zeros((1, spec.nu), dtype=np.float32)
     progress, last_s = 0.0, 0.0
     max_dev, path = 0.0, []
     frames, renderer, cam = [], None, None
@@ -108,14 +107,7 @@ def run_lap(name: str, speed_frac: float = 0.7, lookahead_bl: float = 3.0, video
         # NPC driver: aim at a point a few body lengths ahead on the centre line.
         target = oval.point(s + lookahead_bl * bl)
         direction = (target - pos) / max(np.linalg.norm(target - pos), 1e-9)
-        cmd = (speed * direction)[None, :]
-
-        obs = spec.observe(data.qpos[None, :], data.qvel[None, :], prev_action, cmd)
-        action = policy(obs).astype(np.float32)
-        data.ctrl[:] = spec.ctrl(action)[0]
-        for _ in range(DECIMATION):
-            mujoco.mj_step(model, data)
-        prev_action = action
+        runner.step(speed * direction)
         t += DT
         if renderer is not None and len(path) % 2 == 0:  # 25 fps
             cam.lookat[:] = [data.qpos[0], data.qpos[1], bl * 0.5]
@@ -125,6 +117,8 @@ def run_lap(name: str, speed_frac: float = 0.7, lookahead_bl: float = 3.0, video
     finished = progress >= oval.length
     result = {
         "machine": name,
+        "mode": runner.mode,
+        "guard_rollbacks": runner.guard.events,
         "finished": bool(finished),
         "on_course": bool(max_dev <= oval.half_width),
         "passed": bool(finished and max_dev <= oval.half_width),

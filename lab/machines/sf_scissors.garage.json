@@ -1,0 +1,25 @@
+{
+  "source": {
+    "asset": "sf_scissors",
+    "gltf": "scissors.glb",
+    "scale": 4
+  },
+  "parts": [
+    {
+      "name": "body",
+      "collision": "part",
+      "shrink": 0.75,
+      "density": 1310.9,
+      "massOverride": null,
+      "color": 0
+    },
+    {
+      "name": "arm",
+      "collision": "piece",
+      "shrink": 0,
+      "density": 1092.4,
+      "massOverride": null,
+      "color": 1
+    }
+  ]
+}

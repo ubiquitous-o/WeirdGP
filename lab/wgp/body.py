@@ -19,6 +19,11 @@ MATERIALS = {"rubber": 1.0, "plastic": 0.6, "metal": 0.4, "felt": 0.3}
 GEOM_SIZE_LEN = {"box": 3, "cylinder": 2, "capsule": 2, "sphere": 1}
 JOINT_TYPES = ("hinge", "slide")
 MAX_JOINTS = 12
+# Regulation (design.md 3.4). Light, stiff joints make the physics blow up, and a policy
+# will use the blow-ups as propulsion; a floor on joint armature removes that.
+DEFAULT_ARMATURE = 0.002
+MIN_ARMATURE = 0.002
+MAX_HINGE_RANGE_DEG = 359.0  # no continuous rotation (wheels, propellers)
 
 TIMESTEP = 0.002  # physics 500 Hz
 DECIMATION = 10  # control 50 Hz
@@ -71,10 +76,20 @@ def validate(body: dict) -> None:
                 raise ValueError(f"joint {j['name']}: bad range")
             if j["kp"] <= 0 or j["max_force"] <= 0:
                 raise ValueError(f"joint {j['name']}: kp and max_force must be positive")
+            if j.get("armature", DEFAULT_ARMATURE) < MIN_ARMATURE:
+                raise ValueError(f"joint {j['name']}: armature below {MIN_ARMATURE} (regulation)")
+            if j["type"] == "hinge" and hi - lo > MAX_HINGE_RANGE_DEG:
+                raise ValueError(f"joint {j['name']}: hinge range over {MAX_HINGE_RANGE_DEG} deg "
+                                 "(no continuous rotation)")
     if len(joints_of(body)) > MAX_JOINTS:
         raise ValueError(f"more than {MAX_JOINTS} joints")
     if not joints_of(body):
         raise ValueError("a machine needs at least one joint")
+    up = body["train"].get("upright")
+    if up is not None and (len(up) != 3 or sum(x * x for x in up) < 1e-6):
+        raise ValueError("train.upright must be a non-zero 3-vector (root-body axis)")
+    if "arcade" in body and body["arcade"].get("speed_max", 0) <= 0:
+        raise ValueError("arcade.speed_max must be positive")
 
 
 def _ordered_parts(body: dict) -> list[dict]:
@@ -135,6 +150,10 @@ def build_mjcf(body: dict, markers: list[dict] | None = None) -> str:
         ET.SubElement(world, "geom", contype="0", conaffinity="0", **m)
 
     spawn_z = body["train"]["spawn_height"]
+    # "self_collision" false (default) -> the machine's parts pass through each other but still hit
+    # the floor: machine geoms are contype 2 / conaffinity 1, the floor stays 1 / 1, and
+    # MuJoCo makes a contact only if (type1 & affinity2) or (type2 & affinity1) is non-zero.
+    self_col = body.get("self_collision", False)  # default: parts pass through each other
     elems: dict[str, ET.Element] = {}
     for part in _ordered_parts(body):
         parent = part.get("parent")
@@ -148,7 +167,7 @@ def build_mjcf(body: dict, markers: list[dict] | None = None) -> str:
         for j in part.get("joints", []):
             ET.SubElement(el, "joint", name=j["name"], type=j["type"], axis=_f(j["axis"]),
                           pos=_f(j.get("pos", [0, 0, 0])), range=_f(_joint_range(j)),
-                          armature=str(j.get("armature", 0.0005)),
+                          armature=str(j.get("armature", DEFAULT_ARMATURE)),
                           damping=str(j.get("damping", 0.0)))
         for i, g in enumerate(part["geoms"]):
             attrs = {
@@ -159,6 +178,12 @@ def build_mjcf(body: dict, markers: list[dict] | None = None) -> str:
                 "friction": _f([MATERIALS[g.get("material", "plastic")], 0.005, 0.0001]),
                 "rgba": _f(g.get("rgba", [0.7, 0.7, 0.7, 1])),
             }
+            if g.get("collide", True) is False:  # mass only (e.g. the ballast): no contacts
+                attrs["contype"] = "0"
+                attrs["conaffinity"] = "0"
+            elif not self_col:
+                attrs["contype"] = "2"
+                attrs["conaffinity"] = "1"
             if "fromto" in g:
                 attrs["fromto"] = _f(g["fromto"])
             else:

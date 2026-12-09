@@ -3,7 +3,8 @@
   "name": "laptop",
   "class": "middle",
   "note": "Convertible laptop: the screen folds almost all the way around (yoga hinge) and swivels left/right.",
-  "train": { "speed_max": 0.4, "spawn_height": 0.02, "body_length": 0.22 },
+  "arcade": { "speed_max": 0.8 },
+  "train": { "speed_max": 0.4, "spawn_height": 0.02, "body_length": 0.22, "upright": [0, 0, 1] },
   "parts": [
     {
       "name": "base",

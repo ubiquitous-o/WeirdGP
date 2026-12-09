@@ -54,13 +54,13 @@ class ActorCritic(nn.Module):
     def export(self, path: str, meta: dict) -> None:
         """Weights only, in the order a hand-written forward pass needs them."""
         arrays = {
-            "obs_mean": self.obs_mean.numpy(),
-            "obs_std": torch.sqrt(self.obs_var + 1e-6).numpy(),
+            "obs_mean": self.obs_mean.cpu().numpy(),
+            "obs_std": torch.sqrt(self.obs_var + 1e-6).cpu().numpy(),
         }
         linears = [l for l in self.actor if isinstance(l, nn.Linear)]
         for i, layer in enumerate(linears):
-            arrays[f"w{i}"] = layer.weight.detach().numpy()
-            arrays[f"b{i}"] = layer.bias.detach().numpy()
+            arrays[f"w{i}"] = layer.weight.detach().cpu().numpy()
+            arrays[f"b{i}"] = layer.bias.detach().cpu().numpy()
         arrays["n_layers"] = np.array(len(linears))
         arrays["meta"] = np.array(repr(meta))
         np.savez(path, **arrays)
@@ -92,7 +92,7 @@ def ppo_update(ac: ActorCritic, opt: torch.optim.Optimizer, batch: dict, *, epoc
     adv = (adv - adv.mean()) / (adv.std() + 1e-8)
     stats = {}
     for _ in range(epochs):
-        for idx in torch.randperm(n).chunk(minibatches):
+        for idx in torch.randperm(n, device=adv.device).chunk(minibatches):
             dist = ac.dist(batch["obs"][idx])
             logp = dist.log_prob(batch["act"][idx]).sum(-1)
             ratio = (logp - batch["logp"][idx]).exp()

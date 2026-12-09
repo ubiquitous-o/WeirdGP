@@ -1,0 +1,25 @@
+{
+  "source": {
+    "asset": "pliers",
+    "gltf": "pliers_1k.gltf",
+    "scale": 1
+  },
+  "parts": [
+    {
+      "name": "a",
+      "collision": "piece",
+      "shrink": 1,
+      "density": 4047.4,
+      "massOverride": null,
+      "color": 0
+    },
+    {
+      "name": "b",
+      "collision": "piece",
+      "shrink": 1,
+      "density": 4047.4,
+      "massOverride": null,
+      "color": 1
+    }
+  ]
+}

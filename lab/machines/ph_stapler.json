@@ -1,0 +1,202 @@
+{
+  "schema": 1,
+  "name": "ph_stapler",
+  "class": "light",
+  "note": "Poly Haven vintage_stapler. Arm hinge at the rear.",
+  "arcade": {
+    "speed_max": 0.8
+  },
+  "train": {
+    "speed_max": 0.104,
+    "spawn_height": 0.02,
+    "body_length": 0.208464,
+    "upright": [
+      0,
+      0,
+      1
+    ]
+  },
+  "parts": [
+    {
+      "name": "base",
+      "parent": null,
+      "geoms": [
+        {
+          "type": "box",
+          "size": [
+            0.104232,
+            0.023705,
+            0.020224
+          ],
+          "pos": [
+            0,
+            0,
+            0.020224
+          ],
+          "mass": 0.236804,
+          "material": "plastic",
+          "rgba": [
+            0.791298,
+            0.009721,
+            0.07036,
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "name": "arm",
+      "parent": "base",
+      "geoms": [
+        {
+          "type": "box",
+          "size": [
+            0.078432,
+            0.013654,
+            0.021222
+          ],
+          "pos": [
+            -0.068719,
+            0,
+            0.011612
+          ],
+          "mass": 0.263199,
+          "material": "metal",
+          "rgba": [
+            0.045186,
+            0.456411,
+            0.07036,
+            1
+          ]
+        }
+      ],
+      "pos": [
+        0.06189,
+        0,
+        0.03182
+      ],
+      "joints": [
+        {
+          "name": "arm",
+          "type": "hinge",
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "range": [
+            -5,
+            180
+          ],
+          "kp": 24.2,
+          "kv": 0.485,
+          "max_force": 2.42,
+          "damping": 0.0121,
+          "armature": 0.002
+        }
+      ]
+    },
+    {
+      "name": "ballast_x",
+      "parent": "base",
+      "pos": [
+        0.0,
+        0.0,
+        0.020224
+      ],
+      "geoms": [
+        {
+          "type": "sphere",
+          "size": [
+            0.005
+          ],
+          "pos": [
+            0,
+            0,
+            0
+          ],
+          "mass": 5.00003e-05,
+          "material": "plastic",
+          "rgba": [
+            1.0,
+            0.35,
+            0.1,
+            0.8
+          ],
+          "collide": false
+        }
+      ],
+      "joints": [
+        {
+          "name": "ballast_x",
+          "type": "slide",
+          "axis": [
+            1,
+            0,
+            0
+          ],
+          "range": [
+            -0.0834,
+            0.0834
+          ],
+          "kp": 40.9,
+          "kv": 0.818,
+          "max_force": 1.23,
+          "damping": 0.00613,
+          "armature": 0.025
+        }
+      ]
+    },
+    {
+      "name": "ballast_y",
+      "parent": "ballast_x",
+      "pos": [
+        0,
+        0,
+        0
+      ],
+      "geoms": [
+        {
+          "type": "sphere",
+          "size": [
+            0.005
+          ],
+          "pos": [
+            0,
+            0,
+            0
+          ],
+          "mass": 0.125001,
+          "material": "plastic",
+          "rgba": [
+            1.0,
+            0.35,
+            0.1,
+            0.8
+          ],
+          "collide": false
+        }
+      ],
+      "joints": [
+        {
+          "name": "ballast_y",
+          "type": "slide",
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "range": [
+            -0.019,
+            0.019
+          ],
+          "kp": 40.9,
+          "kv": 0.818,
+          "max_force": 1.23,
+          "damping": 0.00613,
+          "armature": 0.025
+        }
+      ]
+    }
+  ]
+}

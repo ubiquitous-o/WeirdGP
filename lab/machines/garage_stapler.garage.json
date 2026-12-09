@@ -1,0 +1,25 @@
+{
+  "source": {
+    "asset": "vintage_stapler",
+    "gltf": "vintage_stapler_1k.gltf",
+    "scale": 1
+  },
+  "parts": [
+    {
+      "name": "base",
+      "collision": "part",
+      "shrink": 1,
+      "density": 3261.7,
+      "massOverride": null,
+      "color": 0
+    },
+    {
+      "name": "arm",
+      "collision": "part",
+      "shrink": 1,
+      "density": 3261.7,
+      "massOverride": null,
+      "color": 1
+    }
+  ]
+}

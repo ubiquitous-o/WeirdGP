@@ -1,0 +1,276 @@
+{
+  "schema": 1,
+  "name": "ph_toolbox",
+  "class": "middle",
+  "note": "Poly Haven metal_toolbox. Lid hinge at the back, folding handle on the lid.",
+  "arcade": {
+    "speed_max": 0.8
+  },
+  "train": {
+    "speed_max": 0.2,
+    "spawn_height": 0.02,
+    "body_length": 0.40001,
+    "upright": [
+      0,
+      0,
+      1
+    ]
+  },
+  "parts": [
+    {
+      "name": "box",
+      "parent": null,
+      "geoms": [
+        {
+          "type": "box",
+          "size": [
+            0.12,
+            0.065838,
+            0.056406
+          ],
+          "pos": [
+            5e-06,
+            -0.025537,
+            0.094011
+          ],
+          "mass": 1.398529,
+          "material": "metal",
+          "rgba": [
+            0.791298,
+            0.009721,
+            0.07036,
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "name": "lid",
+      "parent": "box",
+      "geoms": [
+        {
+          "type": "box",
+          "size": [
+            0.17,
+            0.063476,
+            0.07949
+          ],
+          "pos": [
+            -1e-05,
+            -0.042961,
+            0.088583
+          ],
+          "mass": 0.94141,
+          "material": "metal",
+          "rgba": [
+            0.045186,
+            0.456411,
+            0.07036,
+            1
+          ]
+        },
+        {
+          "type": "box",
+          "size": [
+            0.010074,
+            0.018594,
+            0.012132
+          ],
+          "pos": [
+            -0.117065,
+            -0.127372,
+            0.168425
+          ],
+          "mass": 0.002494,
+          "material": "metal",
+          "rgba": [
+            0.045186,
+            0.456411,
+            0.07036,
+            1
+          ]
+        },
+        {
+          "type": "box",
+          "size": [
+            0.010155,
+            0.018709,
+            0.012209
+          ],
+          "pos": [
+            0.119099,
+            -0.12747,
+            0.168361
+          ],
+          "mass": 0.002546,
+          "material": "metal",
+          "rgba": [
+            0.045186,
+            0.456411,
+            0.07036,
+            1
+          ]
+        }
+      ],
+      "pos": [
+        5e-06,
+        0.084537,
+        0.122
+      ],
+      "joints": [
+        {
+          "name": "lid",
+          "type": "hinge",
+          "axis": [
+            1,
+            0,
+            0
+          ],
+          "range": [
+            -45,
+            60
+          ],
+          "kp": 105.0,
+          "kv": 2.11,
+          "max_force": 10.5,
+          "damping": 0.0527,
+          "armature": 0.0021
+        }
+      ]
+    },
+    {
+      "name": "handle",
+      "parent": "lid",
+      "geoms": [
+        {
+          "type": "box",
+          "size": [
+            0.088267,
+            0.020513,
+            0.024146
+          ],
+          "pos": [
+            0,
+            0,
+            0
+          ],
+          "mass": 0.154988,
+          "material": "metal",
+          "rgba": [
+            0.056128,
+            0.124772,
+            0.686685,
+            1
+          ]
+        }
+      ],
+      "pos": [
+        -9e-06,
+        0.030216,
+        0.108655
+      ]
+    },
+    {
+      "name": "ballast_x",
+      "parent": "box",
+      "pos": [
+        5e-06,
+        -0.025537,
+        0.094011
+      ],
+      "geoms": [
+        {
+          "type": "sphere",
+          "size": [
+            0.005
+          ],
+          "pos": [
+            0,
+            0,
+            0
+          ],
+          "mass": 0.0002499967,
+          "material": "plastic",
+          "rgba": [
+            1.0,
+            0.35,
+            0.1,
+            0.8
+          ],
+          "collide": false
+        }
+      ],
+      "joints": [
+        {
+          "name": "ballast_x",
+          "type": "slide",
+          "axis": [
+            1,
+            0,
+            0
+          ],
+          "range": [
+            -0.136,
+            0.136
+          ],
+          "kp": 204.0,
+          "kv": 4.09,
+          "max_force": 6.13,
+          "damping": 0.0307,
+          "armature": 0.125
+        }
+      ]
+    },
+    {
+      "name": "ballast_y",
+      "parent": "ballast_x",
+      "pos": [
+        0,
+        0,
+        0
+      ],
+      "geoms": [
+        {
+          "type": "sphere",
+          "size": [
+            0.017
+          ],
+          "pos": [
+            0,
+            0,
+            0
+          ],
+          "mass": 0.624992,
+          "material": "plastic",
+          "rgba": [
+            1.0,
+            0.35,
+            0.1,
+            0.8
+          ],
+          "collide": false
+        }
+      ],
+      "joints": [
+        {
+          "name": "ballast_y",
+          "type": "slide",
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "range": [
+            -0.0907,
+            0.0907
+          ],
+          "kp": 204.0,
+          "kv": 4.09,
+          "max_force": 6.13,
+          "damping": 0.0307,
+          "armature": 0.125
+        }
+      ]
+    }
+  ]
+}

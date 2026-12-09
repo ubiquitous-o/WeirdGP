@@ -1,0 +1,202 @@
+{
+  "schema": 1,
+  "name": "ph_tgpliers",
+  "class": "light",
+  "note": "Poly Haven tongue_groove_pliers, lying flat. The halves scissor about a vertical pin (pivot guessed).",
+  "arcade": {
+    "speed_max": 0.8
+  },
+  "train": {
+    "speed_max": 0.122,
+    "spawn_height": 0.02,
+    "body_length": 0.244415,
+    "upright": [
+      0,
+      0,
+      1
+    ]
+  },
+  "parts": [
+    {
+      "name": "r",
+      "parent": null,
+      "geoms": [
+        {
+          "type": "box",
+          "size": [
+            0.031255,
+            0.122208,
+            0.006913
+          ],
+          "pos": [
+            0,
+            0,
+            0.006952
+          ],
+          "mass": 0.205629,
+          "material": "metal",
+          "rgba": [
+            0.791298,
+            0.009721,
+            0.07036,
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "name": "l",
+      "parent": "r",
+      "geoms": [
+        {
+          "type": "box",
+          "size": [
+            0.019746,
+            0.11539,
+            0.006923
+          ],
+          "pos": [
+            -0.000579,
+            -0.067956,
+            -0.00552
+          ],
+          "mass": 0.144373,
+          "material": "metal",
+          "rgba": [
+            0.045186,
+            0.456411,
+            0.07036,
+            1
+          ]
+        }
+      ],
+      "pos": [
+        -0.007785,
+        0.071904,
+        0.012442
+      ],
+      "joints": [
+        {
+          "name": "l_1",
+          "type": "hinge",
+          "axis": [
+            0,
+            0,
+            1
+          ],
+          "range": [
+            -45,
+            2
+          ],
+          "kp": 10.9,
+          "kv": 0.218,
+          "max_force": 1.09,
+          "damping": 0.00546,
+          "armature": 0.002
+        }
+      ]
+    },
+    {
+      "name": "ballast_x",
+      "parent": "r",
+      "pos": [
+        0.0,
+        0.0,
+        0.006952
+      ],
+      "geoms": [
+        {
+          "type": "sphere",
+          "size": [
+            0.005
+          ],
+          "pos": [
+            0,
+            0,
+            0
+          ],
+          "mass": 3.5000200000000004e-05,
+          "material": "plastic",
+          "rgba": [
+            1.0,
+            0.35,
+            0.1,
+            0.8
+          ],
+          "collide": false
+        }
+      ],
+      "joints": [
+        {
+          "name": "ballast_x",
+          "type": "slide",
+          "axis": [
+            1,
+            0,
+            0
+          ],
+          "range": [
+            -0.025,
+            0.025
+          ],
+          "kp": 28.6,
+          "kv": 0.572,
+          "max_force": 0.858,
+          "damping": 0.00429,
+          "armature": 0.0175
+        }
+      ]
+    },
+    {
+      "name": "ballast_y",
+      "parent": "ballast_x",
+      "pos": [
+        0,
+        0,
+        0
+      ],
+      "geoms": [
+        {
+          "type": "sphere",
+          "size": [
+            0.005
+          ],
+          "pos": [
+            0,
+            0,
+            0
+          ],
+          "mass": 0.087501,
+          "material": "plastic",
+          "rgba": [
+            1.0,
+            0.35,
+            0.1,
+            0.8
+          ],
+          "collide": false
+        }
+      ],
+      "joints": [
+        {
+          "name": "ballast_y",
+          "type": "slide",
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "range": [
+            -0.0978,
+            0.0978
+          ],
+          "kp": 28.6,
+          "kv": 0.572,
+          "max_force": 0.858,
+          "damping": 0.00429,
+          "armature": 0.0175
+        }
+      ]
+    }
+  ]
+}

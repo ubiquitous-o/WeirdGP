@@ -1,0 +1,202 @@
+{
+  "schema": 1,
+  "name": "ph_lighter",
+  "class": "light",
+  "note": "Poly Haven vintage_lighter. Flip-top lid.",
+  "arcade": {
+    "speed_max": 0.8
+  },
+  "train": {
+    "speed_max": 0.05,
+    "spawn_height": 0.02,
+    "body_length": 0.079629,
+    "upright": [
+      0,
+      0,
+      1
+    ]
+  },
+  "parts": [
+    {
+      "name": "body",
+      "parent": null,
+      "geoms": [
+        {
+          "type": "box",
+          "size": [
+            0.014625,
+            0.00525,
+            0.020004
+          ],
+          "pos": [
+            0.020314,
+            0,
+            0.026672
+          ],
+          "mass": 0.048,
+          "material": "metal",
+          "rgba": [
+            0.791298,
+            0.009721,
+            0.07036,
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "name": "lid",
+      "parent": "body",
+      "geoms": [
+        {
+          "type": "box",
+          "size": [
+            0.017809,
+            0.00595,
+            0.01802
+          ],
+          "pos": [
+            -0.020177,
+            0,
+            0.010325
+          ],
+          "mass": 0.012,
+          "material": "metal",
+          "rgba": [
+            0.045186,
+            0.456411,
+            0.07036,
+            1
+          ]
+        }
+      ],
+      "pos": [
+        0.001314,
+        0,
+        0.0335
+      ],
+      "joints": [
+        {
+          "name": "lid",
+          "type": "hinge",
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "range": [
+            -40,
+            125
+          ],
+          "kp": 12.6,
+          "kv": 0.252,
+          "max_force": 1.26,
+          "damping": 0.00631,
+          "armature": 0.002
+        }
+      ]
+    },
+    {
+      "name": "ballast_x",
+      "parent": "body",
+      "pos": [
+        0.020314,
+        0.0,
+        0.026672
+      ],
+      "geoms": [
+        {
+          "type": "sphere",
+          "size": [
+            0.005
+          ],
+          "pos": [
+            0,
+            0,
+            0
+          ],
+          "mass": 6e-06,
+          "material": "plastic",
+          "rgba": [
+            1.0,
+            0.35,
+            0.1,
+            0.8
+          ],
+          "collide": false
+        }
+      ],
+      "joints": [
+        {
+          "name": "ballast_x",
+          "type": "slide",
+          "axis": [
+            1,
+            0,
+            0
+          ],
+          "range": [
+            -0.0286,
+            0.0286
+          ],
+          "kp": 16.7,
+          "kv": 0.333,
+          "max_force": 0.5,
+          "damping": 0.0025,
+          "armature": 0.003
+        }
+      ]
+    },
+    {
+      "name": "ballast_y",
+      "parent": "ballast_x",
+      "pos": [
+        0,
+        0,
+        0
+      ],
+      "geoms": [
+        {
+          "type": "sphere",
+          "size": [
+            0.005
+          ],
+          "pos": [
+            0,
+            0,
+            0
+          ],
+          "mass": 0.015,
+          "material": "plastic",
+          "rgba": [
+            1.0,
+            0.35,
+            0.1,
+            0.8
+          ],
+          "collide": false
+        }
+      ],
+      "joints": [
+        {
+          "name": "ballast_y",
+          "type": "slide",
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "range": [
+            -0.0048,
+            0.0048
+          ],
+          "kp": 16.7,
+          "kv": 0.333,
+          "max_force": 0.5,
+          "damping": 0.0025,
+          "armature": 0.003
+        }
+      ]
+    }
+  ]
+}
