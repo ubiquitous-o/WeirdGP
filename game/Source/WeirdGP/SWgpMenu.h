@@ -5,6 +5,7 @@
 #include "WgpTypes.h"
 
 class AWgpGameMode;
+class UAudioComponent;
 class SBox;
 class UWgpSimSubsystem;
 class FActiveTimerHandle;
@@ -71,6 +72,9 @@ private:
 	/** Wait for the sim sidecar, then continue. */
 	void ShowWaiting(TFunction<void()> Then);
 	void Back();
+	/** Menu sound: S_SeCursor (cursor moved) or S_SeConfirm (confirmed). */
+	void PlaySe(bool bConfirm);
+	TWeakObjectPtr<UAudioComponent> LastCursorSe;
 	void StartArcade();
 
 	/** Body scrolls; Footer (buttons that must always be reachable) stays below it. */

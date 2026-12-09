@@ -12,6 +12,7 @@ class AWgpMachineActor;
 class APlayerController;
 class UProceduralMeshComponent;
 class UMaterialInterface;
+class UAudioComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
 class UWgpSimSubsystem;
@@ -82,6 +83,7 @@ public:
 
 	TFunction<void()> OnDone;      // results are ready (or an error stopped the race)
 	TFunction<void()> OnAbort;     // a player pressed Esc / Start
+	TFunction<void()> OnMusic;     // time for the race music: the intro's flight to the grid (or GO)
 	bool bAutoPilot = false;       // P1 driven by a script (play.py dry_run), for -WgpAutoTest
 	FWgpPad DebugPad;              // extra watching-camera input, for -WgpAutoTest=watch
 	FTransform GetWatchCameraTransform() const;
@@ -90,6 +92,16 @@ public:
 	const TArray<FWgpRacer>& GetRacers() const { return Racers; }
 	EWgpRacePhase GetPhase() const { return Phase; }
 	double GetCountdown() const { return Countdown; }
+	/** Entry intro before the countdown: the camera pans over each machine in turn
+	 *  (IntroIndex, -1 while it flies to the grid shot). A / Enter skips it. */
+	bool IsIntro() const { return bIntro; }
+	int32 GetIntroIndex() const;
+	/** Which intro shot is on, from 1 (0: none). */
+	int32 GetIntroShotNumber() const;
+	int32 GetIntroCount() const { return Racers.Num(); }
+	int32 GetGridPos(int32 Index) const;  // 1 = pole
+	/** Just after GO, while the grid shot holds (no follow plate yet). */
+	bool IsStartShot() const { return bStartShot && Phase == EWgpRacePhase::Running && RaceTime < StartHold; }
 	double GetRaceTime() const { return RaceTime; }
 	int32 GetTotalLaps() const { return TotalLaps; }
 	int32 GetFollowIndex() const { return FollowIndex; }
@@ -109,6 +121,13 @@ private:
 	void Respawn(int32 Index);
 	void Finish(int32 Index);
 	void UpdateCameras(float DeltaSeconds, double Alpha);
+	/** Intro / grid shot pose for this moment (false once the race runs). */
+	bool IntroPose(double Alpha, FVector& OutEye, FRotator& OutRot) const;
+	void GridPose(FVector& OutEye, FVector& OutLook) const;
+	void EndIntro(float FadeSeconds);
+	void StartMusic();
+	bool bMusicStarted = false;
+	void UpdateStartSounds(double PrevCountdown);
 	FWgpPad ReadPlayer(const FWgpRacer& R) const;
 	void CheckDone();
 
@@ -127,6 +146,18 @@ private:
 	double Dt = 0.02;
 	double Accum = 0.0;
 	double Countdown = 3.0;
+	bool bIntro = false;
+	double IntroTime = 0.0;
+	static constexpr double IntroShot = 2.6;  // seconds on each machine
+	static constexpr double IntroFly = 2.2;   // last machine -> behind the grid
+	// After GO: hold the grid shot, then glide into the normal cameras.
+	static constexpr double StartHold = 1.8;
+	static constexpr double StartBlend = 1.6;
+	bool bStartShot = false;
+	FVector StartEye = FVector::ZeroVector;
+	FRotator StartRot = FRotator::ZeroRotator;
+	TArray<int32> IntroOrder;  // racer indices, back of the grid first
+	TWeakObjectPtr<UAudioComponent> IntroSeA, IntroSeB;
 	double RaceTime = 0.0;
 	double DoneDelay = -1.0;
 	int32 TotalLaps = 3;

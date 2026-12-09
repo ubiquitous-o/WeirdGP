@@ -92,9 +92,9 @@ void AWgpMachineActor::Build(const TArray<FString>& BodyNames, const TArray<TArr
 
 void AWgpMachineActor::BuildFromGeoms(int32 Body, const TArray<TSharedPtr<FJsonValue>>& Geoms, bool bOnlyHidden)
 {
-	static UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
-	static UStaticMesh* Cylinder = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
-	static UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	static UStaticMesh* Cube = WgpMat::Shape(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	static UStaticMesh* Cylinder = WgpMat::Shape(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	static UStaticMesh* Sphere = WgpMat::Shape(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
 
 	int32 Index = 0;
 	for (const TSharedPtr<FJsonValue>& GV : Geoms)
@@ -180,8 +180,26 @@ void AWgpMachineActor::BuildFromGeoms(int32 Body, const TArray<TSharedPtr<FJsonV
 		{
 			C->SetCastShadow(false);
 			C->SetTranslucentSortPriority(10);
+			C->SetVisibility(bMarkersVisible);
+			Markers.Add(C);
 		}
 		C->RegisterComponent();
+	}
+}
+
+void AWgpMachineActor::SetMarkersVisible(bool bVisible)
+{
+	if (bVisible == bMarkersVisible)
+	{
+		return;
+	}
+	bMarkersVisible = bVisible;
+	for (USceneComponent* C : Markers)
+	{
+		if (C)
+		{
+			C->SetVisibility(bVisible);
+		}
 	}
 }
 

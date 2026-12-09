@@ -28,6 +28,8 @@ public:
 
 	/** World poses (Unreal units) per body. */
 	void SetPoses(const TArray<FTransform>& Poses);
+	/** The translucent markers for hidden parts (ballast): shown only with debug drawing. */
+	void SetMarkersVisible(bool bVisible);
 
 private:
 	/** bOnlyHidden: only the non-colliding geoms (for a body the glb has no node for). */
@@ -38,4 +40,8 @@ private:
 
 	UPROPERTY()
 	TArray<TObjectPtr<UTexture2D>> Textures;
+
+	UPROPERTY()
+	TArray<TObjectPtr<USceneComponent>> Markers;
+	bool bMarkersVisible = false;
 };

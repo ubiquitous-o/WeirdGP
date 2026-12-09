@@ -5,11 +5,13 @@
 #include "WgpShowroom.h"
 #include "WeirdGP.h"
 #include "WgpHUD.h"
+#include "WgpAudio.h"
 #include "WgpInput.h"
 #include "WgpRace.h"
 #include "WgpSimSubsystem.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
+#include "Components/AudioComponent.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkyLightComponent.h"
@@ -24,7 +26,9 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/Paths.h"
+#include "Sound/SoundWave.h"
 #include "TimerManager.h"
 #include "UnrealClient.h"
 #include "Widgets/SWeakWidget.h"
@@ -40,6 +44,7 @@ void AWgpGameMode::BeginPlay()
 	Super::BeginPlay();
 	SpawnEnvironment();
 	ShowMenu();
+	PlayBgm(EBgm::Menu);
 	if (FParse::Value(FCommandLine::Get(), TEXT("WgpAutoTest="), AutoRun))
 	{
 		FParse::Value(FCommandLine::Get(), TEXT("WgpAutoNpc="), AutoNpcs);
@@ -201,6 +206,33 @@ void AWgpGameMode::AutoStep()
 	{
 		double Secs = 0.0;  // -WgpAutoWatchSecs=<s>: keep the race going this long
 		FParse::Value(FCommandLine::Get(), TEXT("WgpAutoWatchSecs="), Secs);
+		// The FINISH banner shortly after the first machine is in, and the results once all are.
+		if (Race && AutoSub == 0 && Race->GetRacers().ContainsByPredicate([](const FWgpRacer& X) { return X.bFinished; }))
+		{
+			AutoSub = 1;
+			AutoMark = InStage;
+		}
+		else if (Race && AutoSub == 1 && InStage > AutoMark + 0.6)
+		{
+			AutoShot(TEXT("finish"));
+			AutoSub = 2;
+		}
+		if (Race && Race->GetPhase() == EWgpRacePhase::Done && AutoSub < 3)
+		{
+			AutoSub = 3;
+			AutoMark = InStage;
+			break;
+		}
+		if (AutoSub == 3 && InStage < AutoMark + 2.0)
+		{
+			break;
+		}
+		if (AutoSub == 3)
+		{
+			AutoShot(TEXT("results"));
+			AutoSub = 4;  // quit on the next step, after the shot is written
+			break;
+		}
 		if (InStage > 1.0 && (!Race || Race->GetRaceTime() >= Secs || Race->GetPhase() == EWgpRacePhase::Done))
 		{
 			if (Secs > 0.0)
@@ -324,15 +356,32 @@ void AWgpGameMode::AutoStep()
 		}
 		if (Race && InStage > 0.8)
 		{
-			AutoShot(TEXT("race_ready"));
+			AutoShot(TEXT("race_ready"));  // the first intro shot
 			AutoSub = 0;
 			Next();
 		}
 		break;
 	case 309:
-		if (Race && Race->GetPhase() == EWgpRacePhase::Countdown && Race->GetCountdown() < 2.6)
+		// The entry intro: a later machine's shot, the flight to the grid, then the countdown.
+		if (Race && AutoSub == 0 && Race->IsIntro() && Race->GetIntroIndex() != INDEX_NONE && InStage > 3.6)
+		{
+			AutoShot(TEXT("race_intro2"));
+			AutoSub = 1;
+		}
+		else if (Race && AutoSub == 1 && Race->IsIntro() && Race->GetIntroIndex() == INDEX_NONE)
+		{
+			AutoSub = 2;
+			AutoMark = InStage;
+		}
+		else if (Race && AutoSub == 2 && InStage > AutoMark + 1.0)
+		{
+			AutoShot(TEXT("race_fly"));
+			AutoSub = 3;
+		}
+		else if (Race && AutoSub == 3 && Race->GetPhase() == EWgpRacePhase::Countdown && !Race->IsIntro() && Race->GetCountdown() < 2.6)
 		{
 			AutoShot(TEXT("race_count"));
+			AutoSub = 0;
 			Next();
 		}
 		break;
@@ -391,8 +440,32 @@ void AWgpGameMode::AutoStep()
 		}
 		break;
 	case 316:
+		// Back to the menu mid-race, collect garbage, and open the select screen again: the
+		// machines are rebuilt from engine shapes that must still be loaded.
 		if (InStage > 1.0)
 		{
+			EndRace();
+			Next();
+		}
+		break;
+	case 317:
+		if (InStage > 0.5)
+		{
+			GEngine->ForceGarbageCollection(true);
+			Next();
+		}
+		break;
+	case 318:
+		if (InStage > 0.5 && Menu)
+		{
+			Menu->ShowSelect(true);
+			Next();
+		}
+		break;
+	case 319:
+		if (InStage > 4.0)
+		{
+			AutoShot(TEXT("select_again"));
 			Quit(TEXT("select done"));
 		}
 		break;
@@ -497,8 +570,20 @@ void AWgpGameMode::AutoStep()
 			Quit(TEXT("race ended early"));
 			return;
 		}
+		// The FINISH banner, shortly after the first machine crosses the line.
+		if (AutoSub == 0 && Race->GetRacers().ContainsByPredicate([](const FWgpRacer& X) { return X.bFinished; }))
+		{
+			AutoSub = 1;
+			AutoMark = InStage;
+		}
+		else if (AutoSub == 1 && InStage > AutoMark + 0.6)
+		{
+			AutoShot(TEXT("finish"));
+			AutoSub = 2;
+		}
 		if (Race->GetPhase() == EWgpRacePhase::Done)
 		{
+			AutoSub = 0;
 			for (const FWgpResult& R : Race->MakeResults())
 			{
 				UE_LOG(LogWgp, Display, TEXT("autotest: result %s finished=%d time=%.2f laps=%d best=%.2f"), *R.Name, R.bFinished ? 1 : 0, R.Time, R.Laps, R.BestLap);
@@ -752,6 +837,7 @@ void AWgpGameMode::StartRace(const FWgpRaceSetup& Setup)
 	FString Error;
 	if (!Race->Begin(Setup, Error))
 	{
+		UE_LOG(LogWgp, Warning, TEXT("race: could not start (%d racers): %s"), Setup.Racers.Num(), *Error);
 		UWgpSimSubsystem* Sim = GetGameInstance()->GetSubsystem<UWgpSimSubsystem>();
 		EndRace();
 		ShowMenu();
@@ -759,6 +845,8 @@ void AWgpGameMode::StartRace(const FWgpRaceSetup& Setup)
 		return;
 	}
 	SetRaceMood();
+	PlayBgm(EBgm::None);  // the intro has its own sounds; the race music comes in as the camera leaves the last machine
+	Race->OnMusic = [this]() { PlayBgm(EBgm::Race); };
 	Race->OnDone = [this]() { OnRaceDone(); };
 	Race->OnAbort = [this]() { ReturnToTitle(); };
 
@@ -779,6 +867,7 @@ void AWgpGameMode::OnRaceDone()
 	}
 	ShowRaceOverlay(false);
 	ShowMenu();
+	PlayBgm(EBgm::Menu);
 	if (!Race->GetError().IsEmpty())
 	{
 		UWgpSimSubsystem* Sim = GetGameInstance()->GetSubsystem<UWgpSimSubsystem>();
@@ -796,15 +885,68 @@ void AWgpGameMode::EndRace()
 	{
 		Race->OnDone = nullptr;
 		Race->OnAbort = nullptr;
+		Race->OnMusic = nullptr;
 		Race->Destroy();
 		Race = nullptr;
 	}
 	SetLocalPlayers(1);
+	PlayBgm(EBgm::Menu);
 	SetShowroomMood(false);
 	if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0))
 	{
 		PC->SetViewTarget(MenuCamera);
 	}
+}
+
+UAudioComponent* AWgpGameMode::MakeBgm(const TCHAR* Name)
+{
+	USoundWave* Wave = WgpAudio::Load(Name);
+	if (!Wave)
+	{
+		return nullptr;
+	}
+	Wave->bLooping = true;  // the whole track, then from the top
+	UAudioComponent* C = UGameplayStatics::CreateSound2D(this, Wave, 1.0f, 1.0f, 0.0f, nullptr, false, false);
+	if (C)
+	{
+		C->bIsUISound = true;  // keeps playing while the game is paused
+		C->bAutoDestroy = false;
+		UE_LOG(LogWgp, Display, TEXT("bgm: %s, %.1f s, looping"), Name, Wave->Duration);
+	}
+	return C;
+}
+
+void AWgpGameMode::PlayBgm(EBgm Want)
+{
+	if (int32(Want) == BgmState)
+	{
+		return;
+	}
+	BgmState = int32(Want);
+	const float Volume = WgpAudio::BgmVolume();
+	if (!BgmMenu)
+	{
+		BgmMenu = MakeBgm(TEXT("S_BgmMenu"));
+	}
+	if (!BgmRace)
+	{
+		BgmRace = MakeBgm(TEXT("S_BgmRace"));
+	}
+	UAudioComponent* On = Want == EBgm::Race ? BgmRace : Want == EBgm::Menu ? BgmMenu : nullptr;
+	for (UAudioComponent* C : {BgmMenu.Get(), BgmRace.Get()})
+	{
+		if (C && C != On && C->IsPlaying())
+		{
+			C->FadeOut(0.8f, 0.0f);
+		}
+	}
+	if (On && Volume > 0.0f)
+	{
+		On->SetVolumeMultiplier(Volume);
+		On->FadeIn(Want == EBgm::Race ? 0.3f : 1.2f, 1.0f, 0.0f);  // each track starts from the top
+	}
+	const TCHAR* Names[] = {TEXT("menu"), TEXT("race"), TEXT("none")};
+	UE_LOG(LogWgp, Display, TEXT("bgm: %s (volume %.2f, playing %d)"), Names[int32(Want)], Volume, On && On->IsPlaying() ? 1 : 0);
 }
 
 void AWgpGameMode::ReturnToTitle()

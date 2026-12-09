@@ -1,6 +1,7 @@
 #include "WgpRace.h"
 
 #include "WeirdGP.h"
+#include "WgpAudio.h"
 #include "WgpMachineActor.h"
 #include "WgpMaterials.h"
 #include "WgpSimSubsystem.h"
@@ -11,13 +12,17 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
+#include "Components/AudioComponent.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "ProceduralMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/PostProcessComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Components/PointLightComponent.h"
-#include "Components/TextRenderComponent.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "Engine/StaticMesh.h"
 
 namespace
@@ -229,7 +234,8 @@ bool AWgpRace::Begin(const FWgpRaceSetup& InSetup, FString& OutError)
 	}
 
 	const double LapS = Oval.Length / FMath::Max(MinRefSpeed, 1e-3);
-	TotalLaps = Setup.bStraight ? 1 : FMath::Clamp(FMath::RoundToInt(TargetRaceS / LapS), 1, 3);
+	TotalLaps = Setup.bStraight ? 1 : 3;  // the oval: always 3 laps
+	(void)LapS;
 
 	// Cameras: one per human (split screen), or one for watching (stoic).
 	const int32 NumViews = FMath::Max(1, Setup.NumHumans);
@@ -262,6 +268,22 @@ bool AWgpRace::Begin(const FWgpRaceSetup& InSetup, FString& OutError)
 	// They stand still (no policy) through the countdown: "READY?" for a second, then 3-2-1.
 	Phase = EWgpRacePhase::Countdown;
 	Countdown = 4.0;
+	// Before it, the entry intro: back of the grid first, the pole sitter last.
+	IntroOrder.Reset();
+	for (int32 I = 0; I < Racers.Num(); ++I)
+	{
+		IntroOrder.Add(I);
+	}
+	bIntro = !FParse::Param(FCommandLine::Get(), TEXT("WgpNoIntro")) && Racers.Num() > 0;
+	IntroTime = 0.0;
+	if (bIntro)
+	{
+		// The two intro sounds layered: A from the first shot, B (it swells after ~4.5 s)
+		// joined 2.5 s in so its build-up lands on the second machine.
+		IntroSeA = WgpAudio::PlaySe(this, TEXT("S_SeIntroA"), 0.9f);
+		IntroSeB = WgpAudio::PlaySe(this, TEXT("S_SeIntroB"), 0.8f, 2.5f);
+		UE_LOG(LogWgp, Display, TEXT("race: intro %d machines, %.1f s"), Racers.Num(), Racers.Num() * IntroShot + IntroFly);
+	}
 	if (!StepOnce())
 	{
 		OutError = Error;
@@ -270,6 +292,13 @@ bool AWgpRace::Begin(const FWgpRaceSetup& InSetup, FString& OutError)
 	for (FWgpRacer& R : Racers)
 	{
 		R.Prev = R.Cur;
+	}
+	{
+		// Positions are known after the first step.
+		const FVector2D P0 = Oval.Point(0.0), Tg0 = Oval.Tangent(0.0);
+		IntroOrder.Sort([this, P0, Tg0](int32 A, int32 B) {
+			return FVector2D::DotProduct(Racers[A].Pos - P0, Tg0) < FVector2D::DotProduct(Racers[B].Pos - P0, Tg0);
+		});
 	}
 	UpdateCameras(0.f, 1.0);
 	return true;
@@ -457,8 +486,8 @@ void AWgpRace::BuildCourse()
 	}
 
 	// Props: a start gate over the line, cones on the corner apexes.
-	static UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
-	static UStaticMesh* Cone = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cone.Cone"));
+	static UStaticMesh* Cube = WgpMat::Shape(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	static UStaticMesh* Cone = WgpMat::Shape(TEXT("/Engine/BasicShapes/Cone.Cone"));
 	{
 		const FVector2D P = Oval.Point(-0.05 * W), Tg = Oval.Tangent(0.0), Nn(-Tg.Y, Tg.X);
 		const double Yaw = WgpCoords::Yaw(FMath::RadiansToDegrees(FMath::Atan2(Tg.Y, Tg.X)));
@@ -475,20 +504,51 @@ void AWgpRace::BuildCourse()
 		}
 		const double BeamH = 0.28 * W;
 		AddProp(Cube, FTransform(Rot, WgpCoords::Pos(P, H - BeamH / 2), FVector(Post * 0.8, 2 * Span + Post, BeamH) * Cm / 100.0), Beam);
-		for (double Face : {-1.0, 1.0})
+		// The sign on both faces of the beam: Content/Textures/gate_weirdgp.png ("WEIRD GP" in
+		// the game's Dela Gothic One; Scripts/make_gate_texture.py), on a quad just off the beam.
+		static UTexture2D* SignTex = nullptr;
+		if (!SignTex)
 		{
-			UTextRenderComponent* Txt = NewObject<UTextRenderComponent>(this);
-			Txt->SetupAttachment(RootComponent);
-			Txt->SetText(FText::FromString(TEXT("WEIRD GP")));
-			Txt->SetHorizontalAlignment(EHTA_Center);
-			Txt->SetVerticalAlignment(EVRTA_TextCenter);
-			Txt->SetWorldSize(BeamH * 0.75 * Cm);
-			Txt->SetTextRenderColor(FColor::White);
-			const FVector2D At = P - Tg * Face * (Post * 0.45);
-			Txt->SetRelativeLocation(WgpCoords::Pos(At, H - BeamH / 2));
-			Txt->SetRelativeRotation(FRotator(0.0, Yaw + (Face > 0 ? 180.0 : 0.0), 0.0));
-			Txt->SetCastShadow(false);
-			Txt->RegisterComponent();
+			TArray<uint8> Bytes;
+			const FString Png = FPaths::ProjectContentDir() / TEXT("Textures/gate_weirdgp.png");
+			TArray<TArray<FColor>> Mips;
+			FIntPoint Size;
+			WgpMat::PrepareDecode();
+			if (FFileHelper::LoadFileToArray(Bytes, *Png) && WgpMat::DecodePixels(Bytes, 2048, Mips, Size))
+			{
+				SignTex = WgpMat::MakeTextureMips(Mips, Size);
+				if (SignTex)
+				{
+					SignTex->AddToRoot();
+				}
+			}
+			else
+			{
+				UE_LOG(LogWgp, Warning, TEXT("race: gate sign %s is missing"), *Png);
+			}
+		}
+		if (SignTex)
+		{
+			UProceduralMeshComponent* Sign = NewObject<UProceduralMeshComponent>(this);
+			Sign->SetupAttachment(RootComponent);
+			Sign->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Sign->SetCastShadow(false);
+			Sign->RegisterComponent();
+			const double HalfW = Span + Post / 2, HalfH = BeamH / 2;
+			const FVector Up(0.0, 0.0, HalfH * Cm);
+			int32 SignSection = 0;
+			for (double Face : {-1.0, 1.0})
+			{
+				const FVector Normal = WgpCoords::Dir(-Tg.X * Face, -Tg.Y * Face, 0.0);  // towards whoever looks at this face
+				const FVector Right = FVector::CrossProduct(FVector::UpVector, -Normal).GetSafeNormal() * HalfW * Cm;
+				const FVector C = WgpCoords::Pos(P - Tg * Face * (Post * 0.4 + 0.004), H - BeamH / 2);
+				const TArray<FVector> V = {C - Right + Up, C + Right + Up, C - Right - Up, C + Right - Up};
+				const TArray<int32> T = {0, 1, 2, 2, 1, 3};
+				const TArray<FVector> N = {Normal, Normal, Normal, Normal};
+				const TArray<FVector2D> UV = {FVector2D(0, 0), FVector2D(1, 0), FVector2D(0, 1), FVector2D(1, 1)};
+				Sign->CreateMeshSection_LinearColor(SignSection, V, T, N, UV, TArray<FLinearColor>(), TArray<FProcMeshTangent>(), false);
+				Sign->SetMaterial(SignSection++, WgpMat::Make(this, FLinearColor(1.6f, 1.6f, 1.6f), SignTex, 0.5));
+			}
 		}
 	}
 	if (!Oval.bStraight)
@@ -777,9 +837,17 @@ void AWgpRace::Respawn(int32 Index)
 
 void AWgpRace::Finish(int32 Index)
 {
+	const bool bFirst = !Racers.ContainsByPredicate([](const FWgpRacer& X) { return X.bFinished; });
 	FWgpRacer& R = Racers[Index];
 	R.bFinished = true;
 	R.FinishTime = RaceTime;
+	if (bFirst)
+	{
+		// The winner: two crowd cheers layered (a short burst over a sustained roar).
+		WgpAudio::PlaySe(this, TEXT("S_SeCheerB"), 0.75f);
+		WgpAudio::PlaySe(this, TEXT("S_SeCheerA"), 0.7f);
+		UE_LOG(LogWgp, Display, TEXT("race: %s wins, cheer"), *R.Name);
+	}
 }
 
 void AWgpRace::CheckDone()
@@ -895,7 +963,25 @@ void AWgpRace::UpdateCameras(float DeltaSeconds, double Alpha)
 		Cam->SetActorLocationAndRotation(LookAt - Fwd * Dist, FRotator(Elevation, WgpCoords::Yaw(Azimuth), 0.0));
 	};
 
-	if (Setup.NumHumans > 0)
+	FVector IntroEye;
+	FRotator IntroRot;
+	if (IntroPose(Alpha, IntroEye, IntroRot))
+	{
+		// Intro and countdown: one shot for everyone (the watching camera, every player's).
+		if (FollowCamera)
+		{
+			FollowCamera->SetActorLocationAndRotation(IntroEye, IntroRot);
+		}
+		for (const FWgpRacer& R : Racers)
+		{
+			if (R.Setup.bHuman && R.Camera)
+			{
+				R.Camera->SetActorLocationAndRotation(IntroEye, IntroRot);
+			}
+		}
+		bWatchInit = false;
+	}
+	else if (Setup.NumHumans > 0)
 	{
 		for (const FWgpRacer& R : Racers)
 		{
@@ -911,19 +997,6 @@ void AWgpRace::UpdateCameras(float DeltaSeconds, double Alpha)
 		{
 			FollowCamera->SetActorLocationAndRotation(FreePos, FRotator(FreePitch, FreeYaw, 0.0));
 		}
-	}
-	else if (Phase == EWgpRacePhase::Countdown && FollowCamera)
-	{
-		// Grid shot through the countdown: low, just past the line, looking back at the
-		// field and drifting across it. Cuts to the chase camera at GO.
-		const FVector2D Tg = Oval.Tangent(0.0), Nn(-Tg.Y, Tg.X);
-		const double W = Oval.HalfWidth;
-		const double U = FMath::Clamp(1.0 - Countdown / 4.0, 0.0, 1.0);
-		const double E = U * U * (3.0 - 2.0 * U);
-		const FVector Eye = WgpCoords::Pos(Oval.Point(0.0) + Tg * FMath::Lerp(1.9, 1.3, E) * W + Nn * FMath::Lerp(-0.9, 0.7, E) * W, FMath::Lerp(0.22, 0.4, E) * W);
-		const FVector Look = WgpCoords::Pos(Oval.Point(0.0) - Tg * GridDepth, 0.08 * W);
-		FollowCamera->SetActorLocationAndRotation(Eye, (Look - Eye).Rotation());
-		bWatchInit = false;
 	}
 	else if (Racers.IsValidIndex(FollowIndex))
 	{
@@ -959,11 +1032,36 @@ void AWgpRace::UpdateCameras(float DeltaSeconds, double Alpha)
 		}
 	}
 
+	// After GO: the grid shot stays while the field pulls away, then glides into each camera's
+	// own view (the watching one, every player's) instead of cutting there at once.
+	if (bStartShot && Phase == EWgpRacePhase::Running && RaceTime < StartHold + StartBlend && !bFreeCam)
+	{
+		const double U = FMath::Clamp((RaceTime - StartHold) / StartBlend, 0.0, 1.0);
+		const double E = U * U * U * (U * (U * 6.0 - 15.0) + 10.0);
+		auto Blend = [&](ACameraActor* Cam) {
+			if (!Cam)
+			{
+				return;
+			}
+			const FVector Eye = FMath::Lerp(StartEye, Cam->GetActorLocation(), E);
+			const FQuat Rot = FQuat::Slerp(StartRot.Quaternion(), Cam->GetActorQuat(), E);
+			Cam->SetActorLocationAndRotation(Eye, Rot);
+		};
+		Blend(FollowCamera);
+		for (const FWgpRacer& R : Racers)
+		{
+			if (R.Setup.bHuman)
+			{
+				Blend(R.Camera);
+			}
+		}
+	}
+
 #if ENABLE_DRAW_DEBUG
 	// play.py arrows: command (yellow) and actual velocity (cyan) above each machine.
 	for (const FWgpRacer& R : Racers)
 	{
-		if (R.Cur.Num() == 0 || R.SpeedMax <= 0.0)
+		if (R.Cur.Num() == 0 || R.SpeedMax <= 0.0 || bIntro || !WgpDebug::IsOn())
 		{
 			continue;
 		}
@@ -1127,13 +1225,56 @@ void AWgpRace::Tick(float DeltaSeconds)
 		return;
 	}
 
-	if (Phase == EWgpRacePhase::Countdown)
+	// Debug drawing on / off: F3 or a left-stick click.
+	if (APlayerController* DbgPC = UGameplayStatics::GetPlayerController(this, 0))
 	{
+		if (DbgPC->WasInputKeyJustPressed(EKeys::F3) || DbgPC->WasInputKeyJustPressed(EKeys::Gamepad_LeftThumbstick))
+		{
+			WgpDebug::Toggle();
+		}
+	}
+	for (const FWgpRacer& R : Racers)
+	{
+		if (R.Visual)
+		{
+			R.Visual->SetMarkersVisible(WgpDebug::IsOn());
+		}
+	}
+	if (Phase == EWgpRacePhase::Countdown && bIntro)
+	{
+		const double Shots = Racers.Num() * IntroShot;
+		const bool bWasShots = IntroTime < Shots;
+		IntroTime += DeltaSeconds;
+		// A / Enter / Space skips to the flight over the grid (not the press that started the race).
+		APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
+		if (bWasShots && IntroTime > 0.4 && PC && (PC->WasInputKeyJustPressed(EKeys::Enter) || PC->WasInputKeyJustPressed(EKeys::SpaceBar) || PC->WasInputKeyJustPressed(WgpButtons::A())))
+		{
+			IntroTime = Shots;
+			UE_LOG(LogWgp, Display, TEXT("race: intro skipped"));
+		}
+		if (bWasShots && IntroTime >= Shots)
+		{
+			EndIntro(1.8f);  // the intro sounds fade under the flight to the grid...
+			StartMusic();    // ...as the race music comes in
+		}
+		if (IntroTime >= Shots + IntroFly)
+		{
+			bIntro = false;
+		}
+	}
+	else if (Phase == EWgpRacePhase::Countdown)
+	{
+		const double Prev = Countdown;
 		Countdown -= DeltaSeconds;
+		UpdateStartSounds(Prev);
 		if (Countdown <= 0.0)
 		{
+			Countdown = 0.0;
+			bStartShot = IntroPose(1.0, StartEye, StartRot);  // the grid shot as GO shows it
 			Phase = EWgpRacePhase::Running;
 			RaceTime = 0.0;
+			WgpAudio::PlaySe(this, TEXT("S_SeGo"));
+			StartMusic();  // no intro (-WgpNoIntro): from GO
 		}
 	}
 
@@ -1168,8 +1309,132 @@ void AWgpRace::Tick(float DeltaSeconds)
 	}
 }
 
+int32 AWgpRace::GetGridPos(int32 Index) const
+{
+	const int32 K = IntroOrder.IndexOfByKey(Index);
+	return K == INDEX_NONE ? 0 : IntroOrder.Num() - K;
+}
+
+int32 AWgpRace::GetIntroIndex() const
+{
+	if (!bIntro)
+	{
+		return INDEX_NONE;
+	}
+	const int32 K = FMath::FloorToInt(IntroTime / IntroShot);
+	return IntroOrder.IsValidIndex(K) ? IntroOrder[K] : INDEX_NONE;
+}
+
+int32 AWgpRace::GetIntroShotNumber() const
+{
+	return GetIntroIndex() == INDEX_NONE ? 0 : FMath::FloorToInt(IntroTime / IntroShot) + 1;
+}
+
+void AWgpRace::StartMusic()
+{
+	if (!bMusicStarted && OnMusic)
+	{
+		bMusicStarted = true;
+		OnMusic();
+	}
+}
+
+void AWgpRace::EndIntro(float FadeSeconds)
+{
+	for (const TWeakObjectPtr<UAudioComponent>& W : {IntroSeA, IntroSeB})
+	{
+		if (UAudioComponent* C = W.Get())
+		{
+			C->FadeOut(FadeSeconds, 0.0f);
+		}
+	}
+}
+
+void AWgpRace::UpdateStartSounds(double PrevCountdown)
+{
+	// "3", "2", "1": one beep as each number appears; GO has its own (Tick).
+	const int32 Before = FMath::CeilToInt(PrevCountdown), Now = FMath::CeilToInt(Countdown);
+	if (Now != Before && Now >= 1 && Now <= 3)
+	{
+		WgpAudio::PlaySe(this, TEXT("S_SeCount"));
+	}
+}
+
+void AWgpRace::GridPose(FVector& OutEye, FVector& OutLook) const
+{
+	// Behind the whole grid, a little above, looking down the course past the line.
+	const FVector2D P0 = Oval.Point(0.0), Tg = Oval.Tangent(0.0), Nn(-Tg.Y, Tg.X);
+	const double W = Oval.HalfWidth;
+	double AMin = 0.0, AMax = 0.0, BSum = 0.0, MaxBl = 0.0;
+	for (int32 I = 0; I < Racers.Num(); ++I)
+	{
+		const FVector2D D = Racers[I].Pos - P0;
+		const double A = FVector2D::DotProduct(D, Tg);
+		AMin = I == 0 ? A : FMath::Min(AMin, A);
+		AMax = I == 0 ? A : FMath::Max(AMax, A);
+		BSum += FVector2D::DotProduct(D, Nn);
+		MaxBl = FMath::Max(MaxBl, Racers[I].BodyLength);
+	}
+	const double B = Racers.Num() > 0 ? BSum / Racers.Num() : 0.0;
+	const double Back = FMath::Max(1.1 * W, 4.0 * MaxBl);
+	OutEye = WgpCoords::Pos(P0 + Tg * (AMin - Back) + Nn * B, 0.42 * W + 0.8 * MaxBl);
+	OutLook = WgpCoords::Pos(P0 + Tg * (AMax + 0.6 * W) + Nn * B, 0.42 * W);  // up enough to frame the gate's WEIRD GP sign
+}
+
+bool AWgpRace::IntroPose(double Alpha, FVector& OutEye, FRotator& OutRot) const
+{
+	if (Phase != EWgpRacePhase::Countdown || Racers.Num() == 0)
+	{
+		return false;
+	}
+	FVector GEye, GLook;
+	GridPose(GEye, GLook);
+	if (!bIntro)
+	{
+		// Countdown: the grid shot, pushing in a little towards GO.
+		const double U = FMath::Clamp(1.0 - Countdown / 4.0, 0.0, 1.0);
+		OutEye = FMath::Lerp(GEye, GLook, 0.12 * U * U * (3.0 - 2.0 * U));
+		OutRot = (GLook - OutEye).Rotation();
+		return true;
+	}
+	const FVector2D Tg = Oval.Tangent(0.0);
+	const double Head = FMath::RadiansToDegrees(FMath::Atan2(Tg.Y, Tg.X));
+	// Shot K at U (0..1): in front of the machine, panning from one front quarter across to
+	// the other (alternating sides) while easing in and rising a little.
+	auto Shot = [&](int32 K, double U, FVector& Eye, FVector& Look) {
+		const FWgpRacer& R = Racers[IntroOrder[K]];
+		const FVector Root = R.Cur.Num() > 0 ? FMath::Lerp(R.Prev[0].GetLocation(), R.Cur[0].GetLocation(), Alpha) : FVector::ZeroVector;
+		const double E = U * U * (3.0 - 2.0 * U);
+		const double Side = (K % 2 == 0) ? 1.0 : -1.0;
+		const double Az = FMath::DegreesToRadians(Head + Side * (-55.0 + 100.0 * E));  // from the machine towards the camera
+		const double El = FMath::DegreesToRadians(FMath::Lerp(6.0, 16.0, E));
+		const double Dist = FMath::Max(FMath::Lerp(3.4, 2.4, E) * R.BodyLength, 0.15);
+		Look = FVector(Root.X, Root.Y, 0.45 * R.BodyLength * WgpCoords::CmPerM);
+		Eye = Look + WgpCoords::Dir(FMath::Cos(El) * FMath::Cos(Az), FMath::Cos(El) * FMath::Sin(Az), FMath::Sin(El)) * Dist * WgpCoords::CmPerM;
+	};
+	const int32 N = Racers.Num();
+	FVector Eye, Look;
+	if (IntroTime < N * IntroShot)
+	{
+		const int32 K = FMath::Clamp(FMath::FloorToInt(IntroTime / IntroShot), 0, N - 1);
+		Shot(K, (IntroTime - K * IntroShot) / IntroShot, Eye, Look);
+		OutEye = Eye;
+		OutRot = (Look - Eye).Rotation();
+		return true;
+	}
+	// Flight: from the last machine's shot up and over to behind the grid.
+	Shot(N - 1, 1.0, Eye, Look);
+	const double F = FMath::Clamp((IntroTime - N * IntroShot) / IntroFly, 0.0, 1.0);
+	const double E = F * F * F * (F * (F * 6.0 - 15.0) + 10.0);
+	OutEye = FMath::Lerp(Eye, GEye, E) + FVector(0.0, 0.0, FMath::Sin(PI * E) * 0.35 * Oval.HalfWidth * WgpCoords::CmPerM);
+	const FQuat From = (Look - Eye).Rotation().Quaternion(), To = (GLook - GEye).Rotation().Quaternion();
+	OutRot = FQuat::Slerp(From, To, E).Rotator();
+	return true;
+}
+
 void AWgpRace::EndPlay(const EEndPlayReason::Type Reason)
 {
+	EndIntro(0.3f);
 	for (AActor* A : Spawned)
 	{
 		if (IsValid(A))
@@ -1202,7 +1467,7 @@ void AWgpRace::BuildLighting()
 	const double L = Oval.Length;
 	const double From = Oval.bStraight ? -3.0 * CourseBl - GridDepth : 0.0;
 	const double To = Oval.bStraight ? L + 4.0 * CourseBl : L;
-	static UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	static UStaticMesh* Cube = WgpMat::Shape(TEXT("/Engine/BasicShapes/Cube.Cube"));
 
 	// Post process: warm highlights, cool shadows, bloom, a little lens flare, grain, vignette.
 	{
@@ -1213,7 +1478,7 @@ void AWgpRace::BuildLighting()
 		S.bOverride_BloomIntensity = true;
 		S.BloomIntensity = 1.1f;
 		S.bOverride_AutoExposureBias = true;
-		S.AutoExposureBias = -0.2f;
+		S.AutoExposureBias = Oval.bStraight ? -0.6f : -0.2f;
 		S.bOverride_ColorSaturation = true;
 		S.ColorSaturation = FVector4(1.12, 1.08, 1.0, 1.0);
 		S.bOverride_ColorContrast = true;
@@ -1281,7 +1546,8 @@ void AWgpRace::BuildLighting()
 			Spot->SetWorldLocationAndRotation(Head - Look.Vector() * 0.05 * W * Cm, Look);
 			const double D = (Aim - Head).Size() / Cm;  // metres
 			Spot->SetIntensityUnits(ELightUnits::Candelas);
-			Spot->SetIntensity(float(30.0 * D * D));
+			// The straight is lit from both sides, so its pools overlap: dimmer there.
+			Spot->SetIntensity(float((Oval.bStraight ? 12.0 : 30.0) * D * D));
 			Spot->SetLightColor(FLinearColor(1.f, 0.9f, 0.78f));
 			Spot->SetAttenuationRadius(float(3.5 * D * Cm));
 			Spot->SetInnerConeAngle(22.f);

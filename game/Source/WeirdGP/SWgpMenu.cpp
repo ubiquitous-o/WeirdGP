@@ -1,11 +1,18 @@
 #include "SWgpMenu.h"
 
 #include "WeirdGP.h"
+#include "WgpFont.h"
 
 #include "WgpGameMode.h"
+#include "WgpAudio.h"
 #include "WgpInput.h"
 #include "WgpSimSubsystem.h"
+#include "Components/AudioComponent.h"
 #include "Engine/GameInstance.h"
+#include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/Parse.h"
+#include "Sound/SoundWave.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
@@ -100,7 +107,7 @@ TSharedRef<SWidget> SWgpMenu::MakeText(const FString& S, int32 Size, FLinearColo
 {
 	return SNew(STextBlock)
 		.Text(FText::FromString(S))
-		.Font(FCoreStyle::GetDefaultFontStyle("Regular", Size))
+		.Font(WgpFont::Style("Regular", Size))
 		.ColorAndOpacity(Color)
 		.AutoWrapText(true);
 }
@@ -115,6 +122,7 @@ TSharedRef<SWidget> SWgpMenu::MakeButton(const FText& Label, TFunction<void()> O
 		.OnClicked_Lambda([this, OnClick, MyIndex]() {
 			PendingFocus = MyIndex;
 			PendingScreen = Screen;
+			PlaySe(true);
 			OnClick();
 			PendingFocus = INDEX_NONE;
 			return FReply::Handled();
@@ -122,7 +130,7 @@ TSharedRef<SWidget> SWgpMenu::MakeButton(const FText& Label, TFunction<void()> O
 		[
 			SNew(STextBlock)
 			.Text(Label)
-			.Font(FCoreStyle::GetDefaultFontStyle("Bold", 20))
+			.Font(WgpFont::Style("Bold", 20))
 		];
 	TWeakPtr<SButton> Weak = Btn;
 	Btn->SetBorderBackgroundColor(TAttribute<FSlateColor>::CreateLambda([Weak]() {
@@ -152,7 +160,7 @@ void SWgpMenu::SetScreen(EScreen S, const FString& Title, TSharedRef<SWidget> Bo
 		[
 			SNew(STextBlock)
 			.Text(FText::FromString(Title))
-			.Font(FCoreStyle::GetDefaultFontStyle("Bold", 34))
+			.Font(WgpFont::Style("Bold", 34))
 			.ColorAndOpacity(Accent)
 		]
 		+ SVerticalBox::Slot().FillHeight(1.f)
@@ -221,6 +229,11 @@ void SWgpMenu::SetScreen(EScreen S, const FString& Title, TSharedRef<SWidget> Bo
 void SWgpMenu::OnFocusChanging(const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath, const FFocusEvent& InFocusEvent)
 {
 	SCompoundWidget::OnFocusChanging(PreviousFocusPath, NewWidgetPath, InFocusEvent);
+	if (InFocusEvent.GetCause() == EFocusCause::Navigation && PreviousFocusPath.IsValid() && NewWidgetPath.IsValid()
+		&& PreviousFocusPath.GetLastWidget() != NewWidgetPath.GetLastWidget().ToSharedPtr())
+	{
+		PlaySe(false);
+	}
 	if (Scroll.IsValid() && NewWidgetPath.IsValid() && NewWidgetPath.ContainsWidget(Scroll.Get()))
 	{
 		Scroll->ScrollDescendantIntoView(NewWidgetPath.GetLastWidget(), true, EDescendantScrollDestination::IntoView, 60.f);
@@ -307,6 +320,17 @@ FReply SWgpMenu::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEv
 	return FReply::Unhandled();
 }
 
+void SWgpMenu::PlaySe(bool bConfirm)
+{
+	UWorld* World = GameMode.IsValid() ? GameMode->GetWorld() : nullptr;
+	if (UAudioComponent* Prev = LastCursorSe.Get())
+	{
+		Prev->Stop();  // a fast run of cursor moves: one hit at a time, not a pile
+	}
+	UAudioComponent* C = WgpAudio::PlaySe(World, bConfirm ? TEXT("S_SeConfirm") : TEXT("S_SeCursor"));
+	LastCursorSe = bConfirm ? nullptr : C;
+}
+
 void SWgpMenu::Back()
 {
 	switch (Screen)
@@ -354,14 +378,14 @@ void SWgpMenu::ShowWaiting(TFunction<void()> Then)
 	Box->AddSlot().AutoHeight()
 	[
 		SNew(STextBlock)
-		.Font(FCoreStyle::GetDefaultFontStyle("Regular", 18))
+		.Font(WgpFont::Style("Regular", 18))
 		.AutoWrapText(true)
 		.Text_Lambda([this]() { UWgpSimSubsystem* S2 = Sim(); return FText::FromString(S2 ? S2->GetStatus() : TEXT("no sim subsystem")); })
 	];
 	Box->AddSlot().AutoHeight().Padding(0, 12)
 	[
 		SNew(STextBlock)
-		.Font(FCoreStyle::GetDefaultFontStyle("Regular", 12))
+		.Font(WgpFont::Style("Regular", 12))
 		.ColorAndOpacity(Dim)
 		.AutoWrapText(true)
 		.Text_Lambda([this]() { UWgpSimSubsystem* S2 = Sim(); return FText::FromString(S2 ? S2->GetServerLogTail() : FString()); })
@@ -444,7 +468,7 @@ void SWgpMenu::ShowGarage()
 	Box->AddSlot().AutoHeight().Padding(0, 16, 0, 0)
 	[
 		SNew(STextBlock)
-		.Font(FCoreStyle::GetDefaultFontStyle("Regular", 16))
+		.Font(WgpFont::Style("Regular", 16))
 		.AutoWrapText(true)
 		.Text_Lambda([this]() { UWgpSimSubsystem* S = Sim(); return FText::FromString(S ? S->GetGarageStatus() : FString()); })
 	];
@@ -489,7 +513,7 @@ void SWgpMenu::ShowMessage(const FString& Title, const FString& Body)
 	[
 		SNew(STextBlock)
 		.Text(FText::FromString(Body))
-		.Font(FCoreStyle::GetDefaultFontStyle("Regular", 13))
+		.Font(WgpFont::Style("Regular", 13))
 		.AutoWrapText(true)
 	];
 	Box->AddSlot().AutoHeight()[MakeButton(FText::FromString(TEXT("メニューへ")), [this]() { ShowTitle(); })];
@@ -523,7 +547,7 @@ namespace
 
 	FSlateFontInfo SFont(int32 Size, int32 Outline = 0, FLinearColor OutlineColor = FLinearColor::Black, const char* Face = "Bold")
 	{
-		FSlateFontInfo F = FCoreStyle::GetDefaultFontStyle(Face, Size);
+		FSlateFontInfo F = WgpFont::Style(Face, Size);
 		F.OutlineSettings.OutlineSize = Outline;
 		F.OutlineSettings.OutlineColor = OutlineColor;
 		return F;
@@ -691,10 +715,12 @@ bool SWgpMenu::SelectKey(const FKey& K)
 	if (!bLetter && Any({EKeys::Left, EKeys::A, EKeys::Gamepad_DPad_Left, EKeys::Gamepad_LeftStick_Left, EKeys::Gamepad_LeftShoulder}))
 	{
 		Room->Step(-1);
+		PlaySe(false);
 	}
 	else if (!bLetter && Any({EKeys::Right, EKeys::D, EKeys::Gamepad_DPad_Right, EKeys::Gamepad_LeftStick_Right, EKeys::Gamepad_RightShoulder}))
 	{
 		Room->Step(1);
+		PlaySe(false);
 	}
 	else if (Any({EKeys::Up, EKeys::W, EKeys::Gamepad_DPad_Up, EKeys::Gamepad_LeftStick_Up, EKeys::Down, EKeys::S, EKeys::Gamepad_DPad_Down, EKeys::Gamepad_LeftStick_Down}))
 	{
@@ -705,24 +731,29 @@ bool SWgpMenu::SelectKey(const FKey& K)
 		int32& R = SelRun.FindOrAdd(M);
 		R = (R + (bUp ? Count - 1 : 1)) % FMath::Max(Count, 1);
 		Room->SetEntry(Focus, *SelEntry(Focus));
+		PlaySe(false);
 	}
 	else if (Any({EKeys::Enter, EKeys::SpaceBar, WgpButtons::A()}))
 	{
+		PlaySe(true);
 		SelConfirm();
 	}
 	else if (Any({EKeys::C, WgpButtons::Y()}))
 	{
 		bStraight = !bStraight;
+		PlaySe(false);
 	}
 	else if (Any({EKeys::N, EKeys::Tab, WgpButtons::X()}))
 	{
 		if (bSelStoic)
 		{
+			PlaySe(true);
 			SelStartStoic();
 		}
 		else
 		{
 			NumNpcs = (NumNpcs + 1) % 4;
+			PlaySe(false);
 		}
 	}
 	else if (Any({EKeys::Escape, EKeys::BackSpace, WgpButtons::B()}))
@@ -836,24 +867,24 @@ TSharedRef<SWidget> SWgpMenu::BuildSelectOverlay()
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Bottom)
 				[
-					SNew(STextBlock).Text(FText::FromString(Label)).Font(SFont(15)).ColorAndOpacity(FLinearColor(0.75f, 0.75f, 0.75f))
+					SNew(STextBlock).Text(FText::FromString(Label)).Font(SFont(13)).ColorAndOpacity(FLinearColor(0.75f, 0.75f, 0.75f))
 				]
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Bottom)
 				[
-					SNew(STextBlock).Text(Txt(Value)).Font(SFont(26)).ColorAndOpacity(SWhite)
+					SNew(STextBlock).Text(Txt(Value)).Font(SFont(21)).ColorAndOpacity(SWhite)
 				]
 			];
 		if (Frac)
 		{
 			Box->AddSlot().AutoHeight().Padding(0.f, 2.f, 0.f, 0.f)
 			[
-				SNew(SBox).HeightOverride(9.f).RenderTransformPivot(FVector2D(0.5f, 0.5f)).RenderTransform(Xf(0.f, -0.8f))
+				SNew(SBox).HeightOverride(6.f).RenderTransformPivot(FVector2D(0.5f, 0.5f)).RenderTransform(Xf(0.f, -0.8f))
 				[
 					SNew(SOverlay)
 					+ SOverlay::Slot()[SNew(SImage).Image(FCoreStyle::Get().GetBrush("WhiteBrush")).ColorAndOpacity(FLinearColor(0.18f, 0.18f, 0.18f))]
 					+ SOverlay::Slot().HAlign(HAlign_Left)
 					[
-						SNew(SBox).WidthOverride_Lambda([Frac]() { return FOptionalSize(400.f * FMath::Clamp(Frac(), 0.02f, 1.f)); })
+						SNew(SBox).WidthOverride_Lambda([Frac]() { return FOptionalSize(330.f * FMath::Clamp(Frac(), 0.02f, 1.f)); })
 						[
 							SNew(SImage).Image(FCoreStyle::Get().GetBrush("WhiteBrush")).ColorAndOpacity(SRed)
 						]
@@ -861,14 +892,14 @@ TSharedRef<SWidget> SWgpMenu::BuildSelectOverlay()
 				]
 			];
 		}
-		return SNew(SBox).Padding(FMargin(0.f, 5.f))[Box];
+		return SNew(SBox).Padding(FMargin(0.f, 3.f))[Box];
 	};
 
 	const FTimespan ToLocal = FDateTime::Now() - FDateTime::UtcNow();
 	TSharedRef<SVerticalBox> Stats = SNew(SVerticalBox);
 	Stats->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 6.f)
 	[
-		SNew(STextBlock).Text(FText::FromString(TEXT("SPEC"))).Font(SFont(30, 0)).ColorAndOpacity(SRed)
+		SNew(STextBlock).Text(FText::FromString(TEXT("SPEC"))).Font(SFont(28, 0)).ColorAndOpacity(SRed)
 		.RenderTransformPivot(FVector2D(0.f, 0.5f)).RenderTransform(Xf(0.f, -0.25f))
 	];
 	Stats->AddSlot().AutoHeight()[Row(TEXT("最高速（学習）"), [Cur]() { const FWgpEntry* E = Cur(); return E ? FString::Printf(TEXT("%.2f m/s"), E->SpeedMax) : FString(); },
@@ -903,7 +934,7 @@ TSharedRef<SWidget> SWgpMenu::BuildSelectOverlay()
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight()
 			[
-				SNew(STextBlock).Font(SFont(17)).ColorAndOpacity(SWhite).Text(Txt([this]() {
+				SNew(STextBlock).Font(SFont(15)).ColorAndOpacity(SWhite).Text(Txt([this]() {
 					const int32 F = SelFocus();
 					if (!SelMachines.IsValidIndex(F))
 					{
@@ -916,7 +947,7 @@ TSharedRef<SWidget> SWgpMenu::BuildSelectOverlay()
 			]
 			+ SVerticalBox::Slot().AutoHeight()
 			[
-				SNew(STextBlock).Font(SFont(13, 0, FLinearColor::Black, "Regular")).ColorAndOpacity(FLinearColor(0.7f, 0.7f, 0.7f)).Text(Txt([Cur]() {
+				SNew(STextBlock).Font(SFont(12, 0, FLinearColor::Black, "Regular")).ColorAndOpacity(FLinearColor(0.7f, 0.7f, 0.7f)).Text(Txt([Cur]() {
 					const FWgpEntry* E = Cur();
 					return E ? E->Run : FString();
 				}))
@@ -926,7 +957,7 @@ TSharedRef<SWidget> SWgpMenu::BuildSelectOverlay()
 
 	return SNew(SOverlay)
 		// Header: a red slab with the screen's name, tilted.
-		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(FMargin(-60.f, 26.f, 0.f, 0.f))
+		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(FMargin(-60.f, 58.f, 0.f, 0.f))
 		[
 			SNew(SOverlay)
 			+ SOverlay::Slot()
@@ -960,7 +991,7 @@ TSharedRef<SWidget> SWgpMenu::BuildSelectOverlay()
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Bottom)
 			[
-				SNew(STextBlock).Font(SFont(120, 5, SRed)).ColorAndOpacity(SWhite)
+				SNew(STextBlock).Font(SFont(92, 5, SRed)).ColorAndOpacity(SWhite)  // Dela is tall: kept clear of ENTRY below
 				.RenderTransformPivot(FVector2D(0.5f, 0.5f))
 				.RenderTransform_Lambda([Since]() { return Xf(-8.f, -0.2f, FVector2D::ZeroVector, 1.f + 0.35f * (1.f - EaseOut(Since() / 0.25))); })
 				.Text(Txt([this]() { return FString::Printf(TEXT("%02d"), SelFocus() + 1); }))
@@ -990,9 +1021,9 @@ TSharedRef<SWidget> SWgpMenu::BuildSelectOverlay()
 			}))
 		]
 		// Spec card on the right, slides in from the right.
-		+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Center).Padding(FMargin(0.f, 120.f, 70.f, 0.f))
+		+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(FMargin(0.f, 0.f, 70.f, 92.f))
 		[
-			SNew(SBox).WidthOverride(430.f)
+			SNew(SBox).WidthOverride(370.f)
 			.RenderTransformPivot(FVector2D(0.5f, 0.5f))
 			.RenderTransform_Lambda([Since]() { return Xf(0.f, 0.f, FVector2D(520.0 * (1.0 - EaseOut((Since() - 0.05) / 0.3)), 0.0)); })
 			[
@@ -1008,7 +1039,7 @@ TSharedRef<SWidget> SWgpMenu::BuildSelectOverlay()
 				[
 					SNew(SBox).RenderTransformPivot(FVector2D(0.5f, 0.5f)).RenderTransform(Xf(-2.f, -0.12f))[Slab(SRed, 10.f, 10.f)]
 				]
-				+ SOverlay::Slot().Padding(FMargin(28.f, 20.f, 28.f, 22.f))
+				+ SOverlay::Slot().Padding(FMargin(24.f, 14.f, 24.f, 16.f))
 				[
 					Stats
 				]
@@ -1022,12 +1053,13 @@ TSharedRef<SWidget> SWgpMenu::BuildSelectOverlay()
 			.RenderTransform_Lambda([Since]() { return Xf(-4.f, 0.f, FVector2D(-900.0 * (1.0 - EaseOut(Since() / 0.28)), 0.0)); })
 			[
 				SNew(SOverlay)
-				+ SOverlay::Slot().VAlign(VAlign_Bottom).Padding(FMargin(0.f, 0.f, 0.f, -14.f))[Slab(SRed, 1240.f, 16.f)]
+				// Both bands take the width of the name (the overlay sizes to it), a little past its end.
+				+ SOverlay::Slot().VAlign(VAlign_Bottom).Padding(FMargin(0.f, 0.f, -30.f, -14.f))[SNew(SBox).HeightOverride(16.f)[SNew(SImage).Image(FCoreStyle::Get().GetBrush("WhiteBrush")).ColorAndOpacity(SRed)]]
 				+ SOverlay::Slot()
 				[
-					SNew(SBox).RenderTransformPivot(FVector2D(0.5f, 0.5f)).RenderTransform(Xf(0.f, -0.3f))[Slab(SBlack, 1200.f, 210.f)]
+					SNew(SBox).HeightOverride(210.f).RenderTransformPivot(FVector2D(0.5f, 0.5f)).RenderTransform(Xf(0.f, -0.3f))[SNew(SImage).Image(FCoreStyle::Get().GetBrush("WhiteBrush")).ColorAndOpacity(SBlack)]
 				]
-				+ SOverlay::Slot().Padding(FMargin(150.f, 6.f, 0.f, 0.f))
+				+ SOverlay::Slot().Padding(FMargin(150.f, 6.f, 100.f, 0.f))
 				[
 					SNew(SVerticalBox)
 					+ SVerticalBox::Slot().AutoHeight()
@@ -1229,11 +1261,13 @@ bool SWgpMenu::TitleKey(const FKey& K)
 	{
 		TitleSel = (TitleSel + N - 1) % N;
 		TitleSelTime = Now();
+		PlaySe(false);
 	}
 	else if (Any({EKeys::Down, EKeys::S, EKeys::Gamepad_DPad_Down, EKeys::Gamepad_LeftStick_Down}))
 	{
 		TitleSel = (TitleSel + 1) % N;
 		TitleSelTime = Now();
+		PlaySe(false);
 	}
 	else if (Any({EKeys::Enter, EKeys::SpaceBar, WgpButtons::A()}))
 	{
@@ -1254,6 +1288,7 @@ void SWgpMenu::TitleConfirm(int32 Index)
 	}
 	TitleSel = Index;
 	TitlePickTime = Now();
+	PlaySe(true);
 	TFunction<void()> Do = TitleItems[Index].Do;
 	Wipe([Do]() { Do(); });
 }
@@ -1502,7 +1537,7 @@ TSharedRef<SWidget> SWgpMenu::BuildTitle()
 			.RenderTransformPivot(FVector2D(0.5f, 0.5f))
 			.RenderTransform_Lambda([T, TGp]() { return Xf(-7.f, -0.3f, FVector2D(-300.0 * (1.0 - EaseOut((T() - TGp - 0.2) / 0.25)), 0.0)); })
 			[
-				SNew(STextBlock).Text(FText::FromString(TEXT("日用品が、学習した動きで走る。"))).Font(SFont(26)).ColorAndOpacity(FLinearColor::Black)
+				SNew(STextBlock).Text(FText::FromString(TEXT("エンジンなし！教官なし！常識なし!!!"))).Font(SFont(26)).ColorAndOpacity(FLinearColor::Black)
 			]
 		]
 		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center).Padding(FMargin(0.f, 196.f, 600.f, 0.f))

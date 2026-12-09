@@ -1,5 +1,7 @@
 #include "SWgpRaceOverlay.h"
 
+#include "WgpFont.h"
+
 #include "WgpInput.h"
 
 #include "WgpRace.h"
@@ -32,7 +34,7 @@ namespace
 
 	FSlateFontInfo Font(int32 Size, int32 Outline = 0, FLinearColor OutlineColor = FLinearColor::Black)
 	{
-		FSlateFontInfo F = FCoreStyle::GetDefaultFontStyle("Bold", Size);
+		FSlateFontInfo F = WgpFont::Style("Bold", Size);
 		F.OutlineSettings.OutlineSize = Outline;
 		F.OutlineSettings.OutlineColor = OutlineColor;
 		return F;
@@ -59,9 +61,12 @@ void SWgpRaceOverlay::Tick(const FGeometry& AllottedGeometry, const double InCur
 	Track();
 	if (const AWgpRace* R = Race.Get())
 	{
-		if (R->GetFollowIndex() != LastFollow)
+		// The plate slides in again on each intro shot and each switch of machine.
+		const int32 Key = R->GetIntroIndex() != INDEX_NONE ? 1000 + R->GetIntroIndex()
+			: R->GetPhase() == EWgpRacePhase::Countdown || R->IsStartShot() ? -2 : R->GetFollowIndex();
+		if (Key != LastFollow)
 		{
-			LastFollow = R->GetFollowIndex();
+			LastFollow = Key;
 			FollowSince = InCurrentTime;
 		}
 	}
@@ -74,9 +79,15 @@ void SWgpRaceOverlay::Construct(const FArguments& InArgs)
 	auto R = [this]() { return Race.Get(); };
 	auto Txt = [](TFunction<FString()> F) { return TAttribute<FText>::CreateLambda([F]() { return FText::FromString(F()); }); };
 	auto Watching = [R]() { const AWgpRace* X = R(); return X && X->GetSetup().NumHumans == 0; };
-	auto Followed = [R]() -> const FWgpRacer* {
+	// The plate's machine: the one being introduced, else the one the camera follows.
+	auto PlateIndex = [R]() -> int32 {
 		const AWgpRace* X = R();
-		return X && X->GetRacers().IsValidIndex(X->GetFollowIndex()) ? &X->GetRacers()[X->GetFollowIndex()] : nullptr;
+		return !X ? INDEX_NONE : X->GetIntroIndex() != INDEX_NONE ? X->GetIntroIndex() : X->GetFollowIndex();
+	};
+	auto Followed = [R, PlateIndex]() -> const FWgpRacer* {
+		const AWgpRace* X = R();
+		const int32 I = PlateIndex();
+		return X && X->GetRacers().IsValidIndex(I) ? &X->GetRacers()[I] : nullptr;
 	};
 	// Seconds since the countdown number (or GO) appeared, for the pop.
 	auto CountAge = [R]() -> double {
@@ -97,7 +108,7 @@ void SWgpRaceOverlay::Construct(const FArguments& InArgs)
 	[
 		SNew(SOverlay)
 		.Visibility(EVisibility::HitTestInvisible)
-		// GO: a red / white sunburst bursting out behind the word, and a white flash.
+		// GO: a quick white flash.
 		+ SOverlay::Slot()
 		[
 			MakeBurst()
@@ -108,7 +119,7 @@ void SWgpRaceOverlay::Construct(const FArguments& InArgs)
 			SNew(SOverlay)
 			.Visibility_Lambda([R]() {
 				const AWgpRace* X = R();
-				const bool bShow = X && (X->GetPhase() == EWgpRacePhase::Countdown || (X->GetPhase() == EWgpRacePhase::Running && X->GetRaceTime() < 1.1));
+				const bool bShow = X && ((X->GetPhase() == EWgpRacePhase::Countdown && !X->IsIntro()) || (X->GetPhase() == EWgpRacePhase::Running && X->GetRaceTime() < 1.1));
 				return bShow ? EVisibility::HitTestInvisible : EVisibility::Collapsed;
 			})
 			+ SOverlay::Slot().VAlign(VAlign_Center)
@@ -132,7 +143,7 @@ void SWgpRaceOverlay::Construct(const FArguments& InArgs)
 			]
 			+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)
 			[
-				SNew(STextBlock).Font(Font(150, 7)).ColorAndOpacity(White)
+				SNew(STextBlock).Font(Font(190, 7)).ColorAndOpacity(White)
 				.ColorAndOpacity_Lambda([R]() {
 					const AWgpRace* X = R();
 					return FSlateColor(X && X->GetPhase() == EWgpRacePhase::Running ? Red : White);
@@ -163,6 +174,16 @@ void SWgpRaceOverlay::Construct(const FArguments& InArgs)
 		[
 			MakeFinish()
 		]
+		// Intro: how to skip it, bottom right.
+		+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(FMargin(0.f, 0.f, 48.f, 40.f))
+		[
+			SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(Black).Padding(FMargin(14.f, 2.f))
+			.RenderTransformPivot(FVector2D(0.5f, 0.5f)).RenderTransform(Xf(-4.f, -0.3f))
+			.Visibility_Lambda([R]() { const AWgpRace* X = R(); return X && X->GetIntroIndex() != INDEX_NONE ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
+			[
+				SNew(STextBlock).Font(Font(18)).ColorAndOpacity(White).Text(FText::FromString(TEXT("A / Enter  スキップ")))
+			]
+		]
 		// Standings, top left (watching).
 		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(FMargin(36.f, 22.f, 0.f, 0.f))
 		[
@@ -172,7 +193,7 @@ void SWgpRaceOverlay::Construct(const FArguments& InArgs)
 		+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Top).Padding(FMargin(0.f, 24.f, 40.f, 0.f))
 		[
 			SNew(SVerticalBox)
-			.Visibility_Lambda([Watching]() { return Watching() ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
+			.Visibility_Lambda([Watching, R]() { const AWgpRace* X = R(); return Watching() && X && X->GetPhase() != EWgpRacePhase::Countdown && !X->IsStartShot() ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
 			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right)
 			[
 				SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(Red).Padding(FMargin(22.f, 2.f))
@@ -196,30 +217,38 @@ void SWgpRaceOverlay::Construct(const FArguments& InArgs)
 		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Bottom).Padding(FMargin(-70.f, 0.f, 0.f, 110.f))
 		[
 			SNew(SBox)
-			.Visibility_Lambda([R, Watching]() { const AWgpRace* X = R(); return Watching() && X && !X->IsFreeCam() ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
+			.Visibility_Lambda([R, Watching]() {
+				const AWgpRace* X = R();
+				const bool bIntroShot = X && X->GetIntroIndex() != INDEX_NONE;
+				const bool bFollow = Watching() && X && !X->IsFreeCam() && X->GetPhase() != EWgpRacePhase::Countdown && !X->IsStartShot();
+				return bIntroShot || bFollow ? EVisibility::HitTestInvisible : EVisibility::Collapsed;
+			})
 			.RenderTransformPivot(FVector2D(0.f, 0.5f))
 			.RenderTransform_Lambda([this]() { return Xf(-4.f, 0.f, FVector2D(-900.0 * (1.0 - EaseOut((Time - FollowSince) / 0.3)), 0.0)); })
 			[
 				SNew(SOverlay)
-				+ SOverlay::Slot().VAlign(VAlign_Bottom).Padding(FMargin(0.f, 0.f, 0.f, -12.f))[Slab(Red, 1060.f, 14.f)]
+				// Both bands take the width of the text (the overlay sizes to it), a little past its end.
+				+ SOverlay::Slot().VAlign(VAlign_Bottom).Padding(FMargin(0.f, 0.f, -30.f, -12.f))[SNew(SBox).HeightOverride(14.f)[SNew(SImage).Image(FCoreStyle::Get().GetBrush("WhiteBrush")).ColorAndOpacity(Red)]]
 				+ SOverlay::Slot()
 				[
-					SNew(SBox).RenderTransformPivot(FVector2D(0.5f, 0.5f)).RenderTransform(Xf(0.f, -0.3f))[Slab(Black, 1020.f, 190.f)]
+					SNew(SBox).HeightOverride(190.f).RenderTransformPivot(FVector2D(0.5f, 0.5f)).RenderTransform(Xf(0.f, -0.3f))[SNew(SImage).Image(FCoreStyle::Get().GetBrush("WhiteBrush")).ColorAndOpacity(Black)]
 				]
-				+ SOverlay::Slot().Padding(FMargin(110.f, 4.f, 0.f, 0.f))
+				+ SOverlay::Slot().Padding(FMargin(110.f, 4.f, 90.f, 0.f))
 				[
 					SNew(SHorizontalBox)
 					// Place: huge red number.
 					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 					[
 						SNew(STextBlock).Font(Font(120, 5, White)).ColorAndOpacity(Red)
+						.Visibility_Lambda([R]() { const AWgpRace* X = R(); return X && X->IsIntro() ? EVisibility::Collapsed : EVisibility::HitTestInvisible; })  // no places in the intro
 						.RenderTransformPivot(FVector2D(0.5f, 0.5f)).RenderTransform(Xf(0.f, -0.25f))
-						.Text(Txt([R]() { const AWgpRace* X = R(); return X ? FString::Printf(TEXT("%d"), X->RankOf(X->GetFollowIndex())) : FString(); }))
+						.Text(Txt([R, PlateIndex]() { const AWgpRace* X = R(); return !X ? FString() : FString::Printf(TEXT("%d"), X->IsIntro() ? X->GetGridPos(PlateIndex()) : X->RankOf(PlateIndex())); }))
 					]
 					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin(2.f, 0.f, 24.f, 30.f))
 					[
 						SNew(STextBlock).Font(Font(34, 2)).ColorAndOpacity(White)
-						.Text(Txt([R]() { const AWgpRace* X = R(); return X ? Ordinal(X->RankOf(X->GetFollowIndex())) : FString(); }))
+						.Visibility_Lambda([R]() { const AWgpRace* X = R(); return X && X->IsIntro() ? EVisibility::Collapsed : EVisibility::HitTestInvisible; })
+						.Text(Txt([R, PlateIndex]() { const AWgpRace* X = R(); return !X ? FString() : Ordinal(X->IsIntro() ? X->GetGridPos(PlateIndex()) : X->RankOf(PlateIndex())); }))
 					]
 					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 					[
@@ -251,6 +280,10 @@ void SWgpRaceOverlay::Construct(const FArguments& InArgs)
 									if (!X || !F)
 									{
 										return FString();
+									}
+									if (X->IsIntro())
+									{
+										return FString::Printf(TEXT("ENTRY  %d / %d"), X->GetIntroShotNumber(), X->GetIntroCount());
 									}
 									const double Len = FMath::Max(X->GetOval().Length, 1e-3);
 									const FString Where = F->bFinished ? FString(TEXT("FINISH")) : X->GetOval().bStraight
@@ -308,25 +341,7 @@ TSharedRef<SWidget> SWgpRaceOverlay::MakeBurst()
 	auto Age = [this]() { return bGoSeen ? Time - GoAt : 10.0; };
 	TSharedRef<SOverlay> Burst = SNew(SOverlay)
 		.Visibility_Lambda([Age]() { return Age() < 1.2 ? EVisibility::HitTestInvisible : EVisibility::Collapsed; });
-	for (int32 K = 0; K < 16; ++K)
-	{
-		Burst->AddSlot().HAlign(HAlign_Center).VAlign(VAlign_Center).Padding(FMargin(0.f, 0.f, 0.f, 160.f))
-		[
-			SNew(SBox).WidthOverride(3600.f).HeightOverride(K % 2 ? 24.f : 70.f)
-			.RenderTransformPivot(FVector2D(0.5f, 0.5f))
-			.RenderTransform_Lambda([Age, K]() {
-				const double A = Age();
-				return Xf(float(K * 11.25 + A * 40.0), 0.f, FVector2D::ZeroVector, 0.2f + 1.3f * EaseOut(A / 0.5));
-			})
-			[
-				SNew(SImage).Image(W)
-				.ColorAndOpacity_Lambda([Age, K]() {
-					const float Fade = FMath::Clamp(1.f - float((Age() - 0.5) / 0.7), 0.f, 1.f);
-					return FSlateColor(K % 2 ? FLinearColor(1.f, 1.f, 1.f, 0.3f * Fade) : FLinearColor(Red.R, Red.G, Red.B, 0.4f * Fade));
-				})
-			]
-		];
-	}
+	// GO: just a quick white flash (no rays behind the word).
 	Burst->AddSlot()
 	[
 		SNew(SImage).Image(W)
@@ -447,7 +462,7 @@ TSharedRef<SWidget> SWgpRaceOverlay::MakeStandings()
 	const FSlateBrush* W = FCoreStyle::Get().GetBrush("WhiteBrush");
 	auto R = [this]() { return Race.Get(); };
 	TSharedRef<SVerticalBox> Box = SNew(SVerticalBox)
-		.Visibility_Lambda([R]() { const AWgpRace* X = R(); return X && X->GetSetup().NumHumans == 0 ? EVisibility::HitTestInvisible : EVisibility::Collapsed; });
+		.Visibility_Lambda([R]() { const AWgpRace* X = R(); return X && X->GetSetup().NumHumans == 0 && X->GetPhase() != EWgpRacePhase::Countdown && !X->IsStartShot() ? EVisibility::HitTestInvisible : EVisibility::Collapsed; });
 	// Lap (or distance) and the race clock.
 	Box->AddSlot().AutoHeight()
 	[
@@ -457,7 +472,7 @@ TSharedRef<SWidget> SWgpRaceOverlay::MakeStandings()
 		[
 			SNew(SBorder).BorderImage(W).BorderBackgroundColor(Red).Padding(FMargin(16.f, 0.f))
 			[
-				SNew(STextBlock).Font(Font(40, 2)).ColorAndOpacity(White)
+				SNew(STextBlock).Font(Font(32, 2)).ColorAndOpacity(White)
 				.Text_Lambda([R]() {
 					const AWgpRace* X = R();
 					if (!X)
@@ -481,7 +496,7 @@ TSharedRef<SWidget> SWgpRaceOverlay::MakeStandings()
 		[
 			SNew(SBorder).BorderImage(W).BorderBackgroundColor(FLinearColor(0.f, 0.f, 0.f, 0.9f)).Padding(FMargin(16.f, 0.f))
 			[
-				SNew(STextBlock).Font(Font(40, 0)).ColorAndOpacity(White)
+				SNew(STextBlock).Font(Font(32, 0)).ColorAndOpacity(White)
 				.Text_Lambda([R]() {
 					const AWgpRace* X = R();
 					const double T = X ? X->GetRaceTime() : 0.0;
@@ -510,29 +525,29 @@ TSharedRef<SWidget> SWgpRaceOverlay::MakeStandings()
 			return INDEX_NONE;
 		};
 		auto Focus = [R, Who]() { const AWgpRace* X = R(); return X && Who() == X->GetFollowIndex(); };
-		Box->AddSlot().AutoHeight().Padding(FMargin(8.f + 10.f * Place, 4.f, 0.f, 0.f))
+		Box->AddSlot().AutoHeight().Padding(FMargin(6.f + 8.f * Place, 3.f, 0.f, 0.f))
 		[
 			SNew(SHorizontalBox)
 			.Visibility_Lambda([Who]() { return Who() != INDEX_NONE ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
 			.RenderTransformPivot(FVector2D(0.f, 0.5f)).RenderTransform(Xf(-4.f, -0.25f))
 			+ SHorizontalBox::Slot().AutoWidth()
 			[
-				SNew(SBox).WidthOverride(46.f).HAlign(HAlign_Center)
+				SNew(SBox).WidthOverride(36.f).HAlign(HAlign_Center)
 				[
-					SNew(STextBlock).Font(Font(30, 3)).ColorAndOpacity(Place == 1 ? FLinearColor(1.f, 0.8f, 0.1f) : Red).Text(FText::AsNumber(Place))
+					SNew(STextBlock).Font(Font(28, 3)).ColorAndOpacity(Place == 1 ? FLinearColor(1.f, 0.8f, 0.1f) : Red).Text(FText::AsNumber(Place))
 				]
 			]
 			+ SHorizontalBox::Slot().AutoWidth()
 			[
-				SNew(SBorder).BorderImage(W).Padding(FMargin(12.f, 1.f))
+				SNew(SBorder).BorderImage(W).Padding(FMargin(10.f, 0.f))
 				.BorderBackgroundColor_Lambda([Focus]() { return FSlateColor(Focus() ? White : FLinearColor(0.f, 0.f, 0.f, 0.8f)); })
 				[
-					SNew(SBox).WidthOverride(340.f)
+					SNew(SBox).WidthOverride(260.f)
 					[
 						SNew(SHorizontalBox)
 						+ SHorizontalBox::Slot().FillWidth(1.f)
 						[
-							SNew(STextBlock).Font(Font(22))
+							SNew(STextBlock).Font(Font(17))
 							.ColorAndOpacity_Lambda([Focus]() { return FSlateColor(Focus() ? FLinearColor::Black : White); })
 							.Text_Lambda([R, Who]() {
 								const AWgpRace* X = R();
@@ -542,7 +557,7 @@ TSharedRef<SWidget> SWgpRaceOverlay::MakeStandings()
 						]
 						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 						[
-							SNew(STextBlock).Font(Font(15))
+							SNew(STextBlock).Font(Font(12))
 							.ColorAndOpacity_Lambda([Focus]() { return FSlateColor(Focus() ? Red : FLinearColor(0.7f, 0.7f, 0.7f)); })
 							.Text_Lambda([R, Who]() {
 								const AWgpRace* X = R();

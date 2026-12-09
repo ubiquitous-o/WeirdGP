@@ -132,3 +132,40 @@ glb にノードの無い部品のうち、当たり判定の無いもの（lab 
 - 肩ボタンを文字に使ったときは、その肩ボタンは機体の切り替え（◀ ▶ / L・R）には使わない
 - 画面の操作説明は Xbox 以外なら Nintendo の呼び方（L/R・ZR/ZL・＋/−）
 - 押したボタンは `Saved/Logs/WeirdGP.log` に出る。メニューでは `key: Gamepad_FaceButton_Left (= A)` のように Unreal のキー名と文字、レース中は `pad 0 (xinput): pressed Left = A` のように XInput の位置と文字。起動時の `pad layout:` 行に今の割り当てが出る。機体選択の画面右下にも最後に押したキーが数秒出る。ボタンが違うときは、これを見て `PadA`〜`PadY` を書き換える
+
+## BGM
+
+レース中は `S_BgmRace`（スタート前の紹介で最後の機体のショットが終わり、カメラがグリッドの後ろへ引き始めるところから）、それ以外（タイトル・機体選択・結果）は `S_BgmMenu` が流れる。紹介の間はメニュー曲を止め、紹介用の SE だけにする。どちらも最後まで流れたら頭からループし、切り替えはフェードでつなぐ（曲は頭から）。音量は `Config/DefaultGame.ini` の `[WeirdGP] BgmVolume`（0 で無音）か起動引数 `-WgpBgm=0.5`。
+
+曲の元は `Audio/bgm_menu.m4a`・`Audio/bgm_race.m4a`。Unreal は AAC を読めないので、WAV にしてから取り込む（`m4a2wav.py` は 48 kHz ステレオにして、頭の無音 0.5 秒を削る）:
+
+```powershell
+uv run --with av --with numpy python -I Audio/m4a2wav.py Audio/bgm_menu.m4a Audio/bgm_menu.wav
+uv run --with av --with numpy python -I Audio/m4a2wav.py Audio/bgm_race.m4a Audio/bgm_race.wav
+& "$env:USERPROFILE\Epic Games\UE_5.8\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "$PWD\WeirdGP.uproject" -run=pythonscript "-script=$PWD\Scripts\import_audio.py" -unattended
+```
+
+WAV は取り込みにだけ使う（`Audio/.gitignore` で除外）。ログには `bgm:` の行が出る。
+
+## スタート前の紹介と SE
+
+レースが始まると、まず**出走機の紹介**: グリッドの後ろの機体から順に、1 機 2.6 秒ずつ、カメラが機体の前を斜めから斜めへパンしながら寄る（左右交互）。左下に名前・和名・`GRID n / N` のプレートが滑り込む。最後の機体のあと 2.2 秒でカメラが上を回って**全機体の後ろ**へ移動し、そこで `READY?` → 3・2・1 → GO（カメラは少しずつ前へ寄る）。GO のあとも 1.8 秒はこの後ろからのショットのまま機体が走り出すのを見せ、そこから 1.6 秒かけて観戦カメラ（各プレイヤーのカメラ）へなめらかに移る（左下のプレートもそこで出る）。紹介中は A / Enter / Space でグリッドへの移動まで飛ばせる。`-WgpNoIntro` で紹介なし。
+
+| 音 | いつ | 元 |
+| --- | --- | --- |
+| `S_SeCursor` | メニューのカーソル移動（タイトルの上下、機体選択の ◀▶・走り・コース・NPC 数、ボタン間の移動） | `Audio/se_cursor.mp3`（ロボットを殴る） |
+| `S_SeConfirm` | 決定（タイトルの項目、機体選択の A・観戦スタート、ボタン） | `Audio/se_confirm.mp3`（強く殴る） |
+| `S_SeIntroA` + `S_SeIntroB` | 紹介の間、重ねて（B は 2.5 秒目から再生して盛り上がりを 2 機目に合わせる）。グリッドへ移るとき 1.8 秒でフェードアウト | `Audio/se_intro_a.mp3`・`se_intro_b.mp3` |
+| `S_SeCount` / `S_SeGo` | 3・2・1 と GO | `Audio/make_countdown.py` で合成（低いポン×3、1 オクターブ上のポーン） |
+| `S_SeCheerA` + `S_SeCheerB` | 最初の 1 機がゴールしたとき、重ねて | `Audio/se_cheer_a.mp3`・`se_cheer_b.mp3` |
+
+SE の音量は `[WeirdGP] SeVolume`（0 で無音）か `-WgpSe=0.5`。mp3 も m4a と同じく `m4a2wav.py` で WAV にしてから `Scripts/import_audio.py` で取り込む（`"-only=S_SeCount,S_SeGo"` で一部だけ）。ログには `race: intro …`・`race: … wins, cheer`・`bgm:` が出る。
+
+## デバッグ表示とフォント
+
+- 機体の上の矢印（指令＝黄、実速度＝水色）、バラスト（重り）のオレンジの半透明マーカー、画面左下の操作説明、プレイヤー HUD の PROGRESS / COMMAND 行は、ふだんは出さない。レース中に **F3 かパッドの左スティック押し込み**で出す・消す。`-WgpDebug` で最初から出す。ログに `debug drawing on/off`。
+- オーバルは常に 3 周（直線は 1 本）。
+- 文字は大きさでフォントを分ける（英数字も日本語も同じ）: 28 以上は `Content/Fonts/DelaGothicOne-Regular.ttf`（Dela Gothic One、極太。タイトル・機体名・数字）、それより小さいのは `MPLUS1p-Bold.ttf`（M PLUS 1p Bold。ラベルや操作説明）。どちらも SIL OFL 1.1 で、ライセンスは同じフォルダの `*-OFL.txt`。`WgpFont::Style` が選ぶ（境目は `WgpFont::BigSize`。Dela は幅が広いので、頼まれた大きさの `BigScale` = 0.8 倍で描く）。エンジン標準のフォントは使わない（予備フォントだと漢字が中国風の字形になるため）。ttf は実行時にディスクから読むので、パッケージには `DirectoriesToAlwaysStageAsNonUFS=(Path="Fonts")` で同梱する。
+- スタート / ゴールのゲートの「WEIRD GP」は、Dela Gothic One で描いた画像 `Content/Textures/gate_weirdgp.png`（`uv run --with pillow python -I Scripts/make_gate_texture.py` で作る）を梁の両面に貼っている（実行時にディスクから読むので、パッケージでは `Textures` も非 UFS で同梱する）。カウントダウンの後ろからのショットにゲートの看板が入る。
+- 観戦では、順位表（左上）は紹介とカウントダウンの間は出さず、GO から出す。
+

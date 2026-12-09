@@ -16,6 +16,14 @@ class APlayerController;
  * set in the ini also overrides that letter in the other layouts. The log line "key: ..."
  * shows what a button really sends.
  */
+/** Debug drawing (command / velocity arrows, ballast markers, key hints): off until F3 or a
+ *  left-stick click in a race; -WgpDebug starts with it on. */
+namespace WgpDebug
+{
+	bool IsOn();
+	void Toggle();
+}
+
 namespace WgpButtons
 {
 	const TCHAR* LayoutName();

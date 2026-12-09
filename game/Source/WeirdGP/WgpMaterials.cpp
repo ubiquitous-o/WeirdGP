@@ -1,6 +1,7 @@
 #include "WgpMaterials.h"
 
 #include "WeirdGP.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
 #include "IImageWrapper.h"
 #include "IImageWrapperModule.h"
@@ -382,4 +383,20 @@ UTexture2D* WgpMat::Generate(int32 Size, TFunctionRef<FColor(int32 X, int32 Y)> 
 	}
 	Tex->UpdateResource();
 	return Tex;
+}
+
+UStaticMesh* WgpMat::Shape(const TCHAR* Path)
+{
+	static TMap<FString, UStaticMesh*> Cache;
+	if (UStaticMesh** Found = Cache.Find(Path))
+	{
+		return *Found;
+	}
+	UStaticMesh* M = LoadObject<UStaticMesh>(nullptr, Path);
+	if (M)
+	{
+		M->AddToRoot();
+	}
+	Cache.Add(Path, M);
+	return M;
 }

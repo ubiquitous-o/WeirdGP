@@ -6,6 +6,7 @@
 #include "WgpGameMode.generated.h"
 
 class ACameraActor;
+class UAudioComponent;
 class ADirectionalLight;
 class ASkyLight;
 class AWgpRace;
@@ -60,6 +61,17 @@ private:
 	UPROPERTY()
 	TObjectPtr<AWgpRace> Race;
 
+	/** Background music: S_BgmMenu outside a race, S_BgmRace from GO; both loop, crossfaded.
+	 *  None: the entry intro and countdown (their own sounds). */
+	enum class EBgm : uint8 { Menu, Race, None };
+	void PlayBgm(EBgm Want);
+	UAudioComponent* MakeBgm(const TCHAR* Path);
+	UPROPERTY()
+	TObjectPtr<UAudioComponent> BgmMenu;
+	UPROPERTY()
+	TObjectPtr<UAudioComponent> BgmRace;
+	int32 BgmState = -1;  // EBgm, -1 before the first
+
 	UPROPERTY()
 	TObjectPtr<ACameraActor> MenuCamera;
 
@@ -84,5 +96,6 @@ private:
 	int32 AutoStage = 0;
 	double AutoStageTime = 0.0;
 	int32 AutoSub = 0;  // step within an autotest stage
+	double AutoMark = 0.0;  // stage time of a sub-step
 	FTimerHandle AutoTimer;
 };

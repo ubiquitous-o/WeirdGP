@@ -5,6 +5,7 @@
 class UMaterialInstanceDynamic;
 class UTexture;
 class UTexture2D;
+class UStaticMesh;
 
 /**
  * Materials made at runtime from one base material.
@@ -16,6 +17,10 @@ namespace WgpMat
 	bool HasTexturedBase();
 	UMaterialInstanceDynamic* Make(UObject* Outer, const FLinearColor& Color, UTexture* Tex = nullptr, double Roughness = 0.6);
 	/** Translucent (/Game/WeirdGP/M_WgpGhost) for hidden parts such as the ballast; opaque Make() if missing. */
+	/** An engine shape (e.g. /Engine/BasicShapes/Cube.Cube), loaded once and kept for the
+	 *  session: a plain static pointer would dangle once nothing in the world uses it and it
+	 *  is garbage collected (the pure-virtual crash on opening the select screen after a race). */
+	UStaticMesh* Shape(const TCHAR* Path);
 	UMaterialInstanceDynamic* MakeGhost(UObject* Outer, const FLinearColor& Color, double Opacity = 0.45);
 	/** JPEG / PNG bytes -> transient sRGB texture, or null. */
 	UTexture2D* Decode(const TArray<uint8>& Bytes);

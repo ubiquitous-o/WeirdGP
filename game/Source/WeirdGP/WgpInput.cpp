@@ -10,6 +10,24 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Parse.h"
 
+namespace WgpDebug
+{
+	namespace
+	{
+		bool& State()
+		{
+			static bool bOn = FParse::Param(FCommandLine::Get(), TEXT("WgpDebug"));
+			return bOn;
+		}
+	}
+	bool IsOn() { return State(); }
+	void Toggle()
+	{
+		State() = !State();
+		UE_LOG(LogWgp, Display, TEXT("debug drawing %s"), State() ? TEXT("on") : TEXT("off"));
+	}
+}
+
 namespace WgpButtons
 {
 	namespace

@@ -36,9 +36,9 @@ void AWgpHUD::DrawHUD()
 	Super::DrawHUD();
 	const AWgpGameMode* GM = GetWorld()->GetAuthGameMode<AWgpGameMode>();
 	const AWgpRace* Race = GM ? GM->GetRace() : nullptr;
-	if (!Race || !Canvas || Race->GetRacers().Num() == 0)
+	if (!Race || !Canvas || Race->GetRacers().Num() == 0 || Race->IsIntro())
 	{
-		return;
+		return;  // the intro is all camera and plates (SWgpRaceOverlay)
 	}
 	const double W = Canvas->ClipX, H = Canvas->ClipY;
 	const double U = FMath::Clamp(H / 720.0, 0.6, 2.0);  // scale with the viewport height
@@ -78,10 +78,13 @@ void AWgpHUD::DrawHUD()
 		}
 		Text(FString::Printf(TEXT("LAP  %s   BEST %s"), *Clock(R.bFinished ? 0.0 : Race->GetRaceTime() - R.LapStart), Best > 0 ? *Clock(Best) : TEXT("-")), X, Y, U);
 		Y += Line;
-		Text(FString::Printf(TEXT("PROGRESS %.0f %%"), 100.0 * FMath::Max(0.0, R.Progress) / Race->GetOval().Length), X, Y, U);
-		Y += Line;
-		Text(FString::Printf(TEXT("COMMAND %.0f %%   SPEED %.0f %%"), 100.0 * R.Cmd.Size() / R.SpeedMax, 100.0 * R.Vel.Size() / R.SpeedMax), X, Y, U);
-		Y += Line;
+		if (WgpDebug::IsOn())
+		{
+			Text(FString::Printf(TEXT("PROGRESS %.0f %%"), 100.0 * FMath::Max(0.0, R.Progress) / Race->GetOval().Length), X, Y, U);
+			Y += Line;
+			Text(FString::Printf(TEXT("COMMAND %.0f %%   SPEED %.0f %%"), 100.0 * R.Cmd.Size() / R.SpeedMax, 100.0 * R.Vel.Size() / R.SpeedMax), X, Y, U);
+			Y += Line;
+		}
 		if (R.bFinished)
 		{
 			Text(TEXT("FINISH"), W / 2, H * 0.35, 3.0 * U, FLinearColor(0.3f, 1, 0.4f), true);
@@ -101,11 +104,19 @@ void AWgpHUD::DrawHUD()
 		const FString Help = R.bKeyboard
 			? FString::Printf(TEXT("Stick/Arrows: direction   %s: speed   A/Shift: boost   RS/Q E: camera   %s/Enter: respawn   %s/Esc: menu"), Rt, Bk, St)
 			: FString::Printf(TEXT("Stick: direction   %s: speed   A: boost   RS: camera   %s: respawn   %s: menu"), Rt, Bk, St);
-		Text(Help, X, H - 34 * U, 0.75 * U, FLinearColor(1, 1, 1, 0.8f));
+		if (WgpDebug::IsOn())
+		{
+			Text(Help, X, H - 34 * U, 0.75 * U, FLinearColor(1, 1, 1, 0.8f));
+		}
 		return;
 	}
 
-	// Watching (stoic): standings are drawn by SWgpRaceOverlay; only the camera keys here.
+	// Watching (stoic): standings are drawn by SWgpRaceOverlay; only the camera keys here,
+	// with debug drawing on (F3 / left-stick click).
+	if (!WgpDebug::IsOn())
+	{
+		return;
+	}
 	const FLinearColor Hint(1, 1, 1, 0.8f);
 	// Button names as printed on the pad (WgpButtons): a Nintendo-layout pad says L / R, +.
 	const bool bN = WgpButtons::IsNintendo();

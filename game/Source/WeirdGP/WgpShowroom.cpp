@@ -36,7 +36,7 @@ namespace
 
 	UStaticMesh* Shape(const TCHAR* Name)
 	{
-		return LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Engine/BasicShapes/%s.%s"), Name, Name));
+		return WgpMat::Shape(*FString::Printf(TEXT("/Engine/BasicShapes/%s.%s"), Name, Name));
 	}
 
 	double ViewAspect()
