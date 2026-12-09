@@ -1,8 +1,39 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "InputCoreTypes.h"
 
 class APlayerController;
+
+/**
+ * Face buttons by the letter printed on them: A = accept, B = back, X, Y. XInput and Unreal
+ * name the buttons by position (Xbox: A bottom, B right, X left, Y top). Layouts:
+ *   Xbox      A bottom, B right, X left, Y top
+ *   Nintendo  A right, B bottom, X top, Y left (Switch Pro, 8BitDo in Switch mode, ...)
+ *   Custom    each letter's Unreal key from [WeirdGP] PadA / PadB / PadX / PadY, e.g.
+ *             PadA=Gamepad_FaceButton_Left (a pad or remapper that sends odd buttons)
+ * -WgpPad=xbox|nintendo|custom, else [WeirdGP] PadLayout in DefaultGame.ini. Any PadA..PadY
+ * set in the ini also overrides that letter in the other layouts. The log line "key: ..."
+ * shows what a button really sends.
+ */
+namespace WgpButtons
+{
+	const TCHAR* LayoutName();
+	bool IsNintendo();  // button names on screen: L/R, ZL/ZR, +/-
+	FKey A();
+	FKey B();
+	FKey X();
+	FKey Y();
+	bool IsLetter(const FKey& K);
+	/** XINPUT_GAMEPAD_* bit of the button printed Label ('A', 'B', 'X', 'Y'); 0 if it maps to none. */
+	uint16 XInputMask(TCHAR Label);
+	/** Bits of all four lettered buttons (a shoulder used for a letter is not a shoulder then). */
+	uint16 LetterMask();
+	/** Slate's accept / back (buttons, lists) follow the printed A / B. */
+	void ApplySlateNavigation();
+	/** Readable name of a key for the log and the on-screen check, e.g. "Gamepad_FaceButton_Right (= A)". */
+	FString Describe(const FKey& K);
+}
 
 /** One input sample, as lab/wgp/play.py Pad. Stick: (x right, y up), unit length or zero. */
 struct FWgpPad

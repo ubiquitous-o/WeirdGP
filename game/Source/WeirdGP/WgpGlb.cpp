@@ -1,6 +1,13 @@
 #include "WgpGlb.h"
 
+#include "WeirdGP.h"
+#include "WgpMaterials.h"
 #include "WgpTypes.h"
+#include "Async/Async.h"
+#include "Engine/Texture2D.h"
+#include "HAL/PlatformTime.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopeLock.h"
 #include "Dom/JsonObject.h"
 #include "Misc/FileHelper.h"
 #include "Serialization/JsonReader.h"
@@ -413,4 +420,99 @@ bool FWgpGlb::Load(const FString& Path, const TArray<FString>& PartNames, FStrin
 		return false;
 	}
 	return true;
+}
+
+// ---------------------------------------------------------------------------------------
+// Cache
+// ---------------------------------------------------------------------------------------
+
+namespace
+{
+	FCriticalSection GGlbLock;
+	TMap<FString, TSharedPtr<FWgpGlbAsset>> GGlbCache;
+
+	FString GlbKey(const FString& Path, const TArray<FString>& PartNames)
+	{
+		return Path + TEXT("|") + FString::Join(PartNames, TEXT(","));
+	}
+}
+
+TSharedPtr<FWgpGlbAsset> WgpGlbCache::Get(const FString& Path, const TArray<FString>& PartNames)
+{
+	if (Path.IsEmpty())
+	{
+		return nullptr;
+	}
+	const FString Key = GlbKey(Path, PartNames);
+	{
+		FScopeLock Lock(&GGlbLock);
+		if (const TSharedPtr<FWgpGlbAsset>* Found = GGlbCache.Find(Key))
+		{
+			return *Found;
+		}
+	}
+	const double T0 = FPlatformTime::Seconds();
+	TSharedPtr<FWgpGlbAsset> A = MakeShared<FWgpGlbAsset>();
+	A->Path = Path;
+	A->bOk = A->Glb.Load(Path, PartNames, A->Error);
+	if (A->bOk)
+	{
+		// Only the images some material shows as its base colour.
+		TSet<int32> Used;
+		for (const FWgpGlbMaterial& M : A->Glb.Materials)
+		{
+			Used.Add(M.Image);
+		}
+		A->Mips.SetNum(A->Glb.Images.Num());
+		A->Sizes.SetNum(A->Glb.Images.Num());
+		for (int32 I = 0; I < A->Glb.Images.Num(); ++I)
+		{
+			if (Used.Contains(I))
+			{
+				WgpMat::DecodePixels(A->Glb.Images[I].Bytes, MaxTextureSize, A->Mips[I], A->Sizes[I]);
+			}
+			A->Glb.Images[I].Bytes.Empty();
+		}
+	}
+	A->Seconds = FPlatformTime::Seconds() - T0;
+	UE_LOG(LogWgp, Display, TEXT("glb %s: %s in %.0f ms"), *FPaths::GetCleanFilename(Path), A->bOk ? TEXT("read + decoded") : *A->Error, 1000.0 * A->Seconds);
+	FScopeLock Lock(&GGlbLock);
+	if (const TSharedPtr<FWgpGlbAsset>* Found = GGlbCache.Find(Key))
+	{
+		return *Found;  // another thread got there first
+	}
+	GGlbCache.Add(Key, A);
+	return A;
+}
+
+TFuture<TSharedPtr<FWgpGlbAsset>> WgpGlbCache::GetAsync(const FString& Path, const TArray<FString>& PartNames)
+{
+	WgpMat::PrepareDecode();
+	return Async(EAsyncExecution::ThreadPool, [Path, PartNames]() { return Get(Path, PartNames); });
+}
+
+const TArray<UTexture2D*>& WgpGlbCache::Textures(FWgpGlbAsset& A)
+{
+	check(IsInGameThread());
+	if (!A.bTexturesMade)
+	{
+		A.bTexturesMade = true;
+		A.Textures.Init(nullptr, A.Mips.Num());
+		if (WgpMat::HasTexturedBase())
+		{
+			for (int32 I = 0; I < A.Mips.Num(); ++I)
+			{
+				if (A.Mips[I].Num() > 0)
+				{
+					A.Textures[I] = WgpMat::MakeTextureMips(A.Mips[I], A.Sizes[I]);
+					if (A.Textures[I])
+					{
+						A.Textures[I]->AddToRoot();  // kept with the cache for the session
+					}
+				}
+			}
+		}
+		A.Mips.Empty();
+	}
+	return A.Textures;
 }

@@ -11,6 +11,9 @@ class ACameraActor;
 class AWgpMachineActor;
 class APlayerController;
 class UProceduralMeshComponent;
+class UMaterialInterface;
+class UStaticMesh;
+class UStaticMeshComponent;
 class UWgpSimSubsystem;
 
 enum class EWgpRacePhase : uint8
@@ -98,6 +101,7 @@ public:
 
 private:
 	void BuildCourse();
+	void BuildLighting();
 	bool StepOnce();
 	FVector2D HumanCommand(FWgpRacer& R, const FWgpPad& Pad);
 	FVector2D NpcCommand(const FWgpRacer& R) const;
@@ -129,6 +133,7 @@ private:
 	int32 FollowIndex = 0;
 	ACameraActor* FollowCamera = nullptr;  // watching (stoic); owned via Spawned
 	double FollowAzimuth = 0.0;
+	FVector2D FollowVel = FVector2D::ZeroVector;  // followed machine's velocity, smoothed (m/s)
 	FWgpPad PrevGlobal;
 
 	// Watching camera (stoic), moved by the viewer. Follow: orbit / tilt / zoom around the
@@ -142,6 +147,14 @@ private:
 	FVector FreePos = FVector::ZeroVector;  // Unreal units
 	double FreeYaw = 0.0, FreePitch = 0.0;  // Unreal degrees
 	bool bPrevCamMode = false, bPrevCamReset = false;
+	bool bPrevLT = false, bPrevRT = false;  // trigger edges (watching: switch machine)
+	FVector WatchLook = FVector::ZeroVector;  // smoothed point the watching camera looks at
+	double WatchBl = 0.2;                     // smoothed body length (camera distance)
+	bool bWatchInit = false;
+
+	TArray<FVector2D> GridSpots;  // start positions (MuJoCo metres), for the grid marks
+	double GridDepth = 0.1;       // how far behind the line they stand
+	UStaticMeshComponent* AddProp(UStaticMesh* Mesh, const FTransform& T, UMaterialInterface* Mat, bool bShadow = true);
 
 public:
 	bool IsFreeCam() const { return bFreeCam; }

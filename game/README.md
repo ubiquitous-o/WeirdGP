@@ -42,8 +42,9 @@
 | `-WgpPort=<n>` | サイドカーのポート（既定 8790） |
 | `-WgpNoLaunch` | サイドカーを自動で起動しない。手で `uv run --project ../lab python Sim/wgp_server.py` を立ててから使う |
 | `-WgpUv=<exe>` | uv の場所（PATH にないとき） |
-| `-WgpAutoTest=<run\|first>` | 自動テスト。タイトル → その機体で1人プレイ（play.py の `--dry-run` と同じ台本の運転）→ リザルト → 終了。スクショを `Saved/Screenshots/WgpAuto_{menu,race,results}.png`、結果を `Saved/Logs/WeirdGP.log`（`autotest:`）に出す。最長 600 秒。`-WgpAutoTest=menu` はレースをせず、パッド入力でタイトル → 機体選択を開いて一番下まで送り、`WgpAuto_{machines,machines_end}.png` を撮って終わる。`-WgpAutoTest=watch` は NPC だけのストイックレースで観戦カメラを台本どおりに動かし（回り込み・ズーム → 自由カメラで前進・上昇）、`WgpAuto_watch_{follow,orbit,free}.png` を撮る |
+| `-WgpAutoTest=<run\|first>` | 自動テスト。タイトル → その機体で1人プレイ（play.py の `--dry-run` と同じ台本の運転）→ リザルト → 終了。スクショを `Saved/Screenshots/WgpAuto_{menu,race,results}.png`、結果を `Saved/Logs/WeirdGP.log`（`autotest:`）に出す。最長 600 秒。`-WgpAutoTest=menu` はレースをせず、パッド入力でタイトル → 機体選択を開いて一番下まで送り、`WgpAuto_{machines,machines_end}.png` を撮って終わる。`-WgpAutoTest=select` はストイックの機体選択（読み込み中 → 一番小さい機体 → 一番大きい機体 → 出走に入れる）から観戦までを通し、`WgpAuto_select_{loading,1,big,2,emote,3}.png` と `WgpAuto_race_*.png` を撮る。`-WgpAutoTest=watch` は NPC だけのストイックレースで観戦カメラを台本どおりに動かし（回り込み・ズーム → 自由カメラで前進・上昇）、`WgpAuto_watch_{follow,orbit,free}.png` を撮る |
 | `-WgpAutoNpc=<n>` | 自動テストの NPC 数 |
+| `-WgpPad=<nintendo\|xbox>` | パッドのボタン配置（下の「ゲームパッドのボタン」）。既定は `Config/DefaultGame.ini` の `[WeirdGP] PadLayout`（Nintendo） |
 | `-WgpAutoStraight` | 自動テストを直線コースで走らせる |
 | `-WgpAutoWatch=<名前,…>` | `watch` で走らせる run（日付なしの名前なら、その名前のいちばん新しいもの）。例: `"-WgpAutoWatch=drive_ph_laptop,drive_ph_ladder"`（PowerShell ではカンマがあるので引用符で囲む） |
 
@@ -56,7 +57,7 @@
 | ガレージ | `lab/wgp/garage.py` を起動してブラウザで http://127.0.0.1:8765 を開く（既に起動していれば開くだけ） |
 | ストイックモード | 学習したままの動きと速さ（補助推進なし、操作なし）で NPC が走らせるのを観戦する。最大 4 台 |
 
-コースは機体選択（とストイックの選択画面）の「コース: 楕円 / 直線」で切り替える。直線はスタートからゴールまで一直線（長さは楕円の 1 周と同じ式）、1 本走って終わり。関節が 1 つの機体（ラップトップ・ホッチキス・脚立）は前後にしか進めず自力で曲がれないので、直線向け。スタートとコースに戻すときの向きは、サイドカーが lab の `Runner.spawn_yaw` で「その機体が実際に進める向き」をコースの進行方向に合わせる。
+コースは機体選択（とストイックの選択画面）の「コース: 楕円 / 直線」で切り替える。直線はスタートからゴールまで一直線（長さは楕円の 1 周の 5 倍。`WgpRace.cpp` の `StraightLaps`）、1 本走って終わり。投光器・LED・壁・キャッツアイは長さに合わせて並ぶ（投光器は 1 周ぶんの長さに 6 本の間隔）。関節が 1 つの機体（ラップトップ・ホッチキス・脚立）は前後にしか進めず自力で曲がれないので、直線向け。スタートとコースに戻すときの向きは、サイドカーが lab の `Runner.spawn_yaw` で「その機体が実際に進める向き」をコースの進行方向に合わせる。
 
 機体の一覧は、メニューを開くたびに `lab/runs/*/policy.npz` から作り直す。学習中の機体も方策が書き出された時点で出る。出す条件:
 
@@ -69,7 +70,14 @@ run のフォルダ名は `YYYYMMDD_HHMM_<名前>`（lab の train.py が付け�
 
 glb にノードの無い部品のうち、当たり判定の無いもの（lab が機体の中に入れる重り `ballast_y` など）は、半透明のオレンジの形で描く（`/Game/WeirdGP/M_WgpGhost`。2 cm 未満の運び役 `ballast_x` などは描かない）。
 
-見た目は `lab/machines/<machine>.glb`（ガレージで作ったもの。パーツごとのノードを MuJoCo の body の姿勢で動かす）。glb が無い機体は body.json の当たり判定の箱で描く。
+見た目は `lab/machines/<machine>.glb`（ガレージで作ったもの。パーツごとのノードを MuJoCo の body の姿勢で動かす）。glb が無い機体は body.json の当たり判定の箱で描く。glb はスレッドプールで読み込み、使うベースカラーの画像だけを最大 1024 px に縮めてデコードし、セッション中はキャッシュする（`WgpGlbCache`。機体選択で読んだものをレースはそのまま使う）。
+
+### 機体選択（ショールーム）
+
+- 機体は実寸で台座に乗る。台座の大きさとリングの間隔は機体の大きさから決める（大きい機体の隣は間を空ける）
+- 大きさは、サイドカーが関節を止めたまま 1.5 秒置いて着地させた後の当たり判定の箱（`start` の `"settle"` と返事の `"aabb"`）。選んでいる機体はその箱の中心を通る縦軸でゆっくり回る
+- カメラは選んでいる機体の大きさに合わせて寄り引きし（FOV 40°、右の SPEC と左下の名前に掛からない位置）、平たい機体ほど上から見下ろす
+- 画面はすぐ開き、各機体は読み込めたものから台座に現れる（左上に `NOW LOADING n / N`、まだ無い機体の位置に `LOADING`）。時間は `Saved/Logs/WeirdGP.log` の `select:` / `showroom:` / `glb ` / `machine ` の行に出る
 
 ## 操作（アーケード）
 
@@ -78,44 +86,49 @@ glb にノードの無い部品のうち、当たり判定の無いもの（lab 
 | | ゲームパッド（XInput） | キーボード（P1 のみ） |
 |---|---|---|
 | 進む方向（カメラ基準） | 左スティック | 矢印 / WASD |
-| 速さ | 右トリガー | 押している間 0.9 |
+| 速さ | 右トリガー（ZR / RT） | 押している間 0.9 |
 | 全開 | A | Shift |
 | カメラを回す | 右スティック | Q / E |
-| コースに戻る | Back | Enter |
-| メニューへ | Start | Esc |
+| コースに戻る | − / Back | Enter |
+| メニューへ | ＋ / Start | Esc |
 
 - パッドが人数分あればパッド N が PN。足りなければ P1 がキーボード、P2 からパッド 0, 1, … の順
 - 機体の上の黄色の矢印が指令、水色が実際の速度（play.py と同じ。Development ビルドのみ）
 - コース外に 3 秒、転倒（上向きの軸が 78° 以上傾く）が 3 秒続くと、いる場所の横のコース中央に立て直して戻す（稼いだ進み具合より前には置かない）。NPC は 6 秒進めなくても戻る
 
-ストイックの観戦カメラ（どのパッドでも、キーボードでも動かせる）:
+ストイックの観戦カメラ（どのパッドでも、キーボードでも動かせる）。追従カメラは機体の進む向き（速度を平滑化したもの。遅いときはコースの向き）の前方から機体を写す:
 
 | | ゲームパッド | キーボード |
 |---|---|---|
-| 追う機体を切り替え | LB / RB | Z / X |
+| 追う機体を切り替え | L / R（LB / RB） | Z / X |
 | 追従カメラ ⇔ 自由カメラ | Y | C |
 | 視点を戻す | 右スティック押し込み | V |
 | 追従: 回り込む / 上下の角度 | 右スティック 左右 / 上下 | A,D または ←→ / R,F |
 | 追従: 寄る・引く | 左スティック 上下 | W,S または ↑↓ |
 | 自由: 移動 | 左スティック | WASD |
 | 自由: 見回す | 右スティック | 矢印、右ドラッグ |
-| 自由: 上昇 / 下降 | RT / LT | E / Q |
+| 自由: 上昇 / 下降 | ZR / ZL（RT / LT） | E / Q |
 | 自由: 速く | A | Shift |
 
 メニューはマウス、キーボード（矢印 + Enter、Esc で戻る）、パッド（十字 + A、B で戻る）で操作できる。
 
-## 構成
+機体選択:
 
-| ファイル | 役割 |
-|---|---|
-| `Sim/wgp_server.py` | サイドカー。`lab/wgp` の `Runner`（numpy 方策、逐次 mj_step、ガード、補助推進力）をそのまま使う。TCP 1 行 1 JSON |
-| `Source/WeirdGP/WgpSimSubsystem.*` | サイドカーとガレージのプロセス起動、TCP 通信 |
-| `Source/WeirdGP/WgpRace.*` | レース: 50 Hz で step を頼み、指令（play.py の式）、NPC（course.py の pure pursuit）、ラップ・チェックポイント、リスポーン、カメラ |
-| `Source/WeirdGP/WgpOval.*` | コース。楕円（`lab/wgp/course.py` の `Oval` と同じ式）と直線 |
-| `Source/WeirdGP/WgpGlb.*`, `WgpMachineActor.*` | glb の読み込みと機体の表示 |
-| `Source/WeirdGP/WgpInput.*` | XInput（パッド N = プレイヤー N）とキーボード |
-| `Source/WeirdGP/SWgpMenu.*` | メニュー（Slate、アセットなし） |
-| `Source/WeirdGP/WgpGameMode.*`, `WgpHUD.*` | 画面の切り替え、空と光、HUD |
-| `Scripts/make_assets.py` | ベースマテリアルを作るエディタ Python |
+| | ゲームパッド | キーボード |
+|---|---|---|
+| 機体を選ぶ | 十字 / 左スティック 左右、L / R | ← → / A,D |
+| 学習版を切り替え | 十字 / 左スティック 上下 | ↑ ↓ / W,S |
+| 決定（ストイック: 出走に入れる・外す） | A | Enter / Space |
+| ストイック: 観戦スタート（アーケード: NPC の数） | X | Tab / N |
+| コース: 楕円 ⇔ 直線 | Y | C |
+| 戻る | B | Esc / BackSpace |
 
-マップはエンジンの空の `/Engine/Maps/Entry` を使い、空・光・コース・機体・メニューはすべて C++ から実行時に作る。
+### ゲームパッドのボタン
+
+ボタンは**本体に印字された文字**で扱う（A = 決定、B = 戻る）。XInput と Unreal はボタンを位置で呼ぶ（Xbox 配置: 下 A・右 B・左 X・上 Y）ので、どのキーがどの文字かを `Config/DefaultGame.ini` の `[WeirdGP]` で決める:
+
+- `PadLayout=Xbox`（下 A・右 B・左 X・上 Y）/ `Nintendo`（右 A・下 B・上 X・左 Y）/ `Custom`。起動引数 `-WgpPad=xbox|nintendo|custom` でも選べる
+- `PadA` / `PadB` / `PadX` / `PadY` に Unreal のキー名を書くと、その文字だけ差し替える（どの配置でも効く）。今の設定は開発機のパッドに合わせた `Custom`: A = `Gamepad_FaceButton_Left`、B = `Gamepad_FaceButton_Bottom`、X = `Gamepad_FaceButton_Top`、Y = `Gamepad_LeftShoulder`（ログで実際に来たキー）
+- 肩ボタンを文字に使ったときは、その肩ボタンは機体の切り替え（◀ ▶ / L・R）には使わない
+- 画面の操作説明は Xbox 以外なら Nintendo の呼び方（L/R・ZR/ZL・＋/−）
+- 押したボタンは `Saved/Logs/WeirdGP.log` に出る。メニューでは `key: Gamepad_FaceButton_Left (= A)` のように Unreal のキー名と文字、レース中は `pad 0 (xinput): pressed Left = A` のように XInput の位置と文字。起動時の `pad layout:` 行に今の割り当てが出る。機体選択の画面右下にも最後に押したキーが数秒出る。ボタンが違うときは、これを見て `PadA`〜`PadY` を書き換える

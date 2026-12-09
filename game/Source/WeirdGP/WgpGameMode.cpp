@@ -1,8 +1,11 @@
 #include "WgpGameMode.h"
 
 #include "SWgpMenu.h"
+#include "SWgpRaceOverlay.h"
+#include "WgpShowroom.h"
 #include "WeirdGP.h"
 #include "WgpHUD.h"
+#include "WgpInput.h"
 #include "WgpRace.h"
 #include "WgpSimSubsystem.h"
 #include "Camera/CameraActor.h"
@@ -95,11 +98,15 @@ void AWgpGameMode::AutoStep()
 			{
 				AutoStage = 200;  // watching-camera check (stoic camera), no menu walk
 			}
+			if (AutoRun == TEXT("select"))
+			{
+				AutoStage = 300;  // machine select (stoic) -> race start -> watching
+			}
 			if (AutoRun == TEXT("menu"))
 			{
 				// Menu-only check: open the machine list with the pad (A) and walk to its end.
 				AutoStage = 100;
-				Press(EKeys::Gamepad_FaceButton_Bottom);
+				Press(WgpButtons::A());  // the pad's A, as the layout maps it
 			}
 		}
 		break;
@@ -213,6 +220,182 @@ void AWgpGameMode::AutoStep()
 		}
 		break;
 	}
+	case 300:
+		if (InStage > 0.5 && Menu)
+		{
+			Menu->ShowSelect(true);
+			Next();
+		}
+		break;
+	case 301:
+		// The stage opens at once and the meshes arrive in the background: shoot the first
+		// frame, then wait for every machine (logged with the time it took). Keys are pressed
+		// a moment after each shot (a shot is taken at the end of the frame).
+		if (InStage > 0.3 && Showroom && AutoSub == 0)
+		{
+			AutoShot(TEXT("select_loading"));
+			AutoSub = 1;
+		}
+		if (Showroom && (Showroom->GetLoaded() == Showroom->GetSlots().Num() || InStage > 30.0) && InStage > 3.0 && AutoSub == 1)
+		{
+			UE_LOG(LogWgp, Display, TEXT("autotest: showroom loaded %d / %d after %.1f s"), Showroom->GetLoaded(), Showroom->GetSlots().Num(), InStage);
+			AutoShot(TEXT("select_1"));  // the smallest machine
+			AutoSub = 2;
+			AutoStageTime = Now;
+		}
+		else if (AutoSub == 2 && InStage > 0.3)
+		{
+			AutoSub = 0;
+			Menu->PressForTest(EKeys::Left);  // smallest -> biggest (wraps)
+			Next();
+		}
+		break;
+	case 302:
+		if (InStage > 2.0 && AutoSub == 0)
+		{
+			AutoShot(TEXT("select_big"));
+			AutoSub = 1;
+		}
+		else if (AutoSub == 1 && InStage > 2.3)
+		{
+			Menu->PressForTest(EKeys::Right);
+			Menu->PressForTest(EKeys::Right);
+			Menu->PressForTest(EKeys::Right);
+			AutoSub = 2;
+			AutoStageTime = Now;
+		}
+		else if (AutoSub == 2 && InStage > 2.0)
+		{
+			AutoShot(TEXT("select_2"));
+			AutoSub = 3;
+		}
+		else if (AutoSub == 3 && InStage > 2.3)
+		{
+			AutoSub = 0;
+			Menu->PressForTest(WgpButtons::A());  // the pad's A (by printed letter) enters it
+			Next();
+		}
+		break;
+	case 303:
+		if (InStage > 0.4)
+		{
+			AutoShot(TEXT("select_emote"));
+			Next();
+		}
+		break;
+	case 304:
+		if (InStage > 1.5)
+		{
+			Menu->PressForTest(EKeys::Right);
+			Menu->PressForTest(EKeys::Enter);
+			Next();
+		}
+		break;
+	case 305:
+		if (InStage > 1.0)
+		{
+			for (int32 K = 0; K < 4; ++K)
+			{
+				Menu->PressForTest(EKeys::Left);
+			}
+			Menu->PressForTest(EKeys::Enter);
+			Next();
+		}
+		break;
+	case 306:
+		if (InStage > 1.5)
+		{
+			Menu->PressForTest(EKeys::Up);
+			Next();
+		}
+		break;
+	case 307:
+		if (InStage > 1.0)
+		{
+			AutoShot(TEXT("select_3"));
+			Next();
+		}
+		break;
+	case 308:
+		if (!Race && InStage > 0.3 && AutoSub == 0)
+		{
+			Menu->PressForTest(WgpButtons::X());  // the pad's X: start watching
+			AutoSub = 1;
+		}
+		if (Race && InStage > 0.8)
+		{
+			AutoShot(TEXT("race_ready"));
+			AutoSub = 0;
+			Next();
+		}
+		break;
+	case 309:
+		if (Race && Race->GetPhase() == EWgpRacePhase::Countdown && Race->GetCountdown() < 2.6)
+		{
+			AutoShot(TEXT("race_count"));
+			Next();
+		}
+		break;
+	case 310:
+		if (Race && Race->GetPhase() == EWgpRacePhase::Running && Race->GetRaceTime() > 0.2)
+		{
+			AutoShot(TEXT("race_go"));
+			Next();
+		}
+		break;
+	case 311:
+		if (Race && Race->GetRaceTime() > 6.0)
+		{
+			AutoShot(TEXT("race_follow"));
+			Race->DebugPad = FWgpPad();
+			Race->DebugPad.bNext = true;
+			Next();
+		}
+		break;
+	case 312:
+		if (Race && InStage > 0.4)
+		{
+			Race->DebugPad = FWgpPad();
+			Next();
+		}
+		break;
+	case 313:
+		if (Race && InStage > 1.5)
+		{
+			AutoShot(TEXT("race_follow2"));
+			Race->DebugPad.bCamMode = true;
+			Next();
+		}
+		break;
+	case 314:
+		if (Race && InStage > 0.4)
+		{
+			Race->DebugPad = FWgpPad();
+			Race->DebugPad.Speed = 1.0;  // rise a little in the free camera
+			Next();
+		}
+		break;
+	case 315:
+		if (InStage > 1.5)
+		{
+			AutoShot(TEXT("race_free"));
+			if (Race)
+			{
+				Race->DebugPad = FWgpPad();
+				for (const FWgpRacer& R : Race->GetRacers())
+				{
+					UE_LOG(LogWgp, Display, TEXT("autotest: racer %s progress=%.2f up=%.2f respawns=%d"), *R.Name, R.Progress, R.Up, R.Respawns);
+				}
+			}
+			Next();
+		}
+		break;
+	case 316:
+		if (InStage > 1.0)
+		{
+			Quit(TEXT("select done"));
+		}
+		break;
 	case 100:
 		if (InStage > 1.5)
 		{
@@ -345,6 +528,7 @@ void AWgpGameMode::AutoStep()
 
 void AWgpGameMode::EndPlay(const EEndPlayReason::Type Reason)
 {
+	ShowRaceOverlay(false);
 	HideMenu();
 	Super::EndPlay(Reason);
 }
@@ -355,7 +539,7 @@ void AWgpGameMode::SpawnEnvironment()
 	FActorSpawnParameters SP;
 	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 
-	ADirectionalLight* Sun = W->SpawnActor<ADirectionalLight>(ADirectionalLight::StaticClass(), FTransform(FRotator(-50.f, -35.f, 0.f)), SP);
+	Sun = W->SpawnActor<ADirectionalLight>(ADirectionalLight::StaticClass(), FTransform(FRotator(-38.f, -35.f, 0.f)), SP);
 	if (UDirectionalLightComponent* L = Cast<UDirectionalLightComponent>(Sun->GetLightComponent()))
 	{
 		L->SetMobility(EComponentMobility::Movable);
@@ -369,7 +553,7 @@ void AWgpGameMode::SpawnEnvironment()
 	Sky->SetRootComponent(Atmo);
 	Atmo->RegisterComponent();
 
-	ASkyLight* SkyLight = W->SpawnActor<ASkyLight>(ASkyLight::StaticClass(), FTransform::Identity, SP);
+	SkyLight = W->SpawnActor<ASkyLight>(ASkyLight::StaticClass(), FTransform::Identity, SP);
 	if (USkyLightComponent* L = SkyLight->GetLightComponent())
 	{
 		L->SetMobility(EComponentMobility::Movable);
@@ -379,6 +563,110 @@ void AWgpGameMode::SpawnEnvironment()
 	}
 
 	MenuCamera = W->SpawnActor<ACameraActor>(ACameraActor::StaticClass(), FTransform(FRotator(8.f, -35.f, 0.f), FVector(0, 0, 150)), SP);
+}
+
+void AWgpGameMode::SetShowroomMood(bool bOn)
+{
+	if (Sun)
+	{
+		if (UDirectionalLightComponent* L = Cast<UDirectionalLightComponent>(Sun->GetLightComponent()))
+		{
+			L->SetIntensity(bOn ? 0.04f : 6.f);
+			L->SetLightColor(FLinearColor::White);
+			Sun->SetActorRotation(FRotator(-38.f, -35.f, 0.f));
+		}
+	}
+	if (SkyLight && SkyLight->GetLightComponent())
+	{
+		SkyLight->GetLightComponent()->SetIntensity(bOn ? 0.08f : 1.0f);
+	}
+}
+
+void AWgpGameMode::SetRaceMood()
+{
+	// Dusk: the sun just above the horizon, orange; the sky turns to sunset by itself.
+	if (Sun)
+	{
+		if (UDirectionalLightComponent* L = Cast<UDirectionalLightComponent>(Sun->GetLightComponent()))
+		{
+			L->SetIntensity(1.2f);
+			L->SetLightColor(FLinearColor(1.f, 0.62f, 0.38f));
+		}
+		Sun->SetActorRotation(FRotator(-7.f, -150.f, 0.f));
+	}
+	if (SkyLight && SkyLight->GetLightComponent())
+	{
+		SkyLight->GetLightComponent()->SetIntensity(0.35f);
+	}
+}
+
+AWgpShowroom* AWgpGameMode::OpenShowroom(const TArray<FWgpEntry>& Machines, FString& OutError)
+{
+	if (Showroom)
+	{
+		// Same machines in the same order: keep it (the menu comes back to it after a pick).
+		bool bSame = Showroom->GetSlots().Num() == Machines.Num();
+		for (int32 I = 0; bSame && I < Machines.Num(); ++I)
+		{
+			bSame = Showroom->GetSlots()[I].Entry.Machine == Machines[I].Machine;
+		}
+		if (bSame)
+		{
+			return Showroom;
+		}
+		CloseShowroom();
+	}
+	FActorSpawnParameters SP;
+	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	Showroom = GetWorld()->SpawnActor<AWgpShowroom>(AWgpShowroom::StaticClass(), FTransform::Identity, SP);
+	if (!Showroom->Begin(Machines, OutError))
+	{
+		Showroom->Destroy();
+		Showroom = nullptr;
+		return nullptr;
+	}
+	SetShowroomMood(true);
+	if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0))
+	{
+		PC->SetViewTarget(Showroom->GetCamera());
+	}
+	return Showroom;
+}
+
+void AWgpGameMode::CloseShowroom()
+{
+	if (Showroom)
+	{
+		Showroom->Destroy();
+		Showroom = nullptr;
+	}
+	SetShowroomMood(false);
+	if (!Race)
+	{
+		if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0))
+		{
+			PC->SetViewTarget(MenuCamera);
+		}
+	}
+}
+
+void AWgpGameMode::ShowRaceOverlay(bool bShow)
+{
+	UGameViewportClient* VP = GetWorld()->GetGameViewport();
+	if (!VP)
+	{
+		return;
+	}
+	if (RaceOverlay)
+	{
+		VP->RemoveViewportWidgetContent(RaceOverlay.ToSharedRef());
+		RaceOverlay.Reset();
+	}
+	if (bShow && Race)
+	{
+		RaceOverlay = SNew(SWgpRaceOverlay).Race(Race);
+		VP->AddViewportWidgetContent(RaceOverlay.ToSharedRef(), 5);
+	}
 }
 
 void AWgpGameMode::ShowMenu()
@@ -407,7 +695,7 @@ void AWgpGameMode::ShowMenu()
 		PC->bShowMouseCursor = true;
 		if (!Race)
 		{
-			PC->SetViewTarget(MenuCamera);
+			PC->SetViewTarget(Showroom ? Showroom->GetCamera() : MenuCamera.Get());
 		}
 	}
 	Menu->FocusFirst();
@@ -453,6 +741,7 @@ void AWgpGameMode::SetLocalPlayers(int32 Count)
 
 void AWgpGameMode::StartRace(const FWgpRaceSetup& Setup)
 {
+	CloseShowroom();  // the sim runs one set of machines at a time
 	EndRace();
 	LastSetup = Setup;
 	SetLocalPlayers(FMath::Max(1, Setup.NumHumans));
@@ -469,10 +758,12 @@ void AWgpGameMode::StartRace(const FWgpRaceSetup& Setup)
 		Menu->ShowMessage(TEXT("レースを始められませんでした"), Error + TEXT("\n\n") + (Sim ? Sim->GetServerLogTail() : FString()));
 		return;
 	}
+	SetRaceMood();
 	Race->OnDone = [this]() { OnRaceDone(); };
 	Race->OnAbort = [this]() { ReturnToTitle(); };
 
 	HideMenu();
+	ShowRaceOverlay(true);
 	if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0))
 	{
 		PC->SetInputMode(FInputModeGameOnly());
@@ -486,6 +777,7 @@ void AWgpGameMode::OnRaceDone()
 	{
 		return;
 	}
+	ShowRaceOverlay(false);
 	ShowMenu();
 	if (!Race->GetError().IsEmpty())
 	{
@@ -499,6 +791,7 @@ void AWgpGameMode::OnRaceDone()
 
 void AWgpGameMode::EndRace()
 {
+	ShowRaceOverlay(false);
 	if (Race)
 	{
 		Race->OnDone = nullptr;
@@ -507,6 +800,7 @@ void AWgpGameMode::EndRace()
 		Race = nullptr;
 	}
 	SetLocalPlayers(1);
+	SetShowroomMood(false);
 	if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0))
 	{
 		PC->SetViewTarget(MenuCamera);

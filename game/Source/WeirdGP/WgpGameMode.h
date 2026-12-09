@@ -6,7 +6,10 @@
 #include "WgpGameMode.generated.h"
 
 class ACameraActor;
+class ADirectionalLight;
+class ASkyLight;
 class AWgpRace;
+class AWgpShowroom;
 class SWgpMenu;
 class SWidget;
 
@@ -31,8 +34,19 @@ public:
 	void ReturnToTitle();
 	AWgpRace* GetRace() const { return Race; }
 
+	/** The machine select stage (null while not shown). Machines: one entry per machine. */
+	AWgpShowroom* OpenShowroom(const TArray<FWgpEntry>& Machines, FString& OutError);
+	void CloseShowroom();
+	AWgpShowroom* GetShowroom() const { return Showroom; }
+	/** For -WgpAutoTest: the menu widget. */
+	TSharedPtr<SWgpMenu> GetMenu() const { return Menu; }
+
 private:
 	void SpawnEnvironment();
+	/** Dark stage lighting for the showroom, daylight for races and the title. */
+	void SetShowroomMood(bool bOn);
+	void SetRaceMood();
+	void ShowRaceOverlay(bool bShow);
 	void ShowMenu();
 	void HideMenu();
 	void EndRace();
@@ -49,6 +63,17 @@ private:
 	UPROPERTY()
 	TObjectPtr<ACameraActor> MenuCamera;
 
+	UPROPERTY()
+	TObjectPtr<AWgpShowroom> Showroom;
+
+	UPROPERTY()
+	TObjectPtr<ADirectionalLight> Sun;
+
+	UPROPERTY()
+	TObjectPtr<ASkyLight> SkyLight;
+
+	TSharedPtr<SWidget> RaceOverlay;
+
 	TSharedPtr<SWgpMenu> Menu;
 	TSharedPtr<SWidget> MenuHost;
 	bool bMenuShown = false;
@@ -58,5 +83,6 @@ private:
 	int32 AutoNpcs = 0;
 	int32 AutoStage = 0;
 	double AutoStageTime = 0.0;
+	int32 AutoSub = 0;  // step within an autotest stage
 	FTimerHandle AutoTimer;
 };

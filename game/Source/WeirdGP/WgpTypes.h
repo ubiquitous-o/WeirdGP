@@ -42,12 +42,24 @@ struct FWgpEntry
 	FString Base;     // run folder name without the YYYYMMDD_HHMM_ stamp
 	FString Command;  // policy meta "command": "drive" (forward + turn) or velocity
 	FString Assist;   // policy meta "assist", e.g. "swing"
+	double TrainSeconds = 0.0;  // folder stamp to the last policy write (0 if unknown)
+	double LookAhead = 0.0;     // policy meta "look_ahead", seconds
+	bool bSprint = false;       // trained to run straight flat out
+	bool bSteer = false;        // trained to run flat out along a bending line
 
 	bool IsArcade() const { return Mode == TEXT("arcade"); }
 	/** Which kind of run this is, from the lab's naming of Base (lab session, 2026-12-09). */
 	FString Kind() const
 	{
 		const FString& B = Base.IsEmpty() ? Run : Base;
+		if (bSteer || B.StartsWith(TEXT("steer_")))
+		{
+			return TEXT("全開・曲がれる");
+		}
+		if (bSprint || B.StartsWith(TEXT("sprint_")))
+		{
+			return TEXT("全開・まっすぐ");
+		}
 		if (B.StartsWith(TEXT("ballast_")))
 		{
 			return TEXT("アシストなし・重り付き");
@@ -76,6 +88,53 @@ struct FWgpEntry
 	}
 	static FWgpEntry FromJson(const TSharedPtr<FJsonObject>& J);
 };
+
+/** Names for the screen: big English name and the Japanese one, from the machine id. */
+struct FWgpDisplayName
+{
+	FString En;
+	FString Ja;
+};
+
+inline FWgpDisplayName WgpDisplayName(const FString& Machine)
+{
+	static const TMap<FString, FWgpDisplayName> Known = {
+		{TEXT("ph_laptop"), {TEXT("LAPTOP"), TEXT("ラップトップ")}},
+		{TEXT("ph_ladder"), {TEXT("LADDER"), TEXT("脚立")}},
+		{TEXT("ph_cabinet"), {TEXT("CABINET"), TEXT("キャビネット")}},
+		{TEXT("ph_stapler"), {TEXT("STAPLER"), TEXT("ホッチキス")}},
+		{TEXT("garage_stapler"), {TEXT("STAPLER G"), TEXT("ホッチキス（ガレージ）")}},
+		{TEXT("ph_desk"), {TEXT("DESK"), TEXT("事務机")}},
+		{TEXT("ph_toolchest"), {TEXT("TOOL CHEST"), TEXT("工具チェスト")}},
+		{TEXT("ph_stove"), {TEXT("STOVE"), TEXT("電気コンロ")}},
+		{TEXT("ph_patio"), {TEXT("PATIO SET"), TEXT("ガーデンチェア")}},
+		{TEXT("ph_toolbox"), {TEXT("TOOLBOX"), TEXT("工具箱")}},
+		{TEXT("ph_vice"), {TEXT("VICE"), TEXT("万力")}},
+		{TEXT("ph_register"), {TEXT("REGISTER"), TEXT("レジスター")}},
+		{TEXT("ph_lighter"), {TEXT("LIGHTER"), TEXT("ライター")}},
+		{TEXT("ph_microscope"), {TEXT("MICROSCOPE"), TEXT("顕微鏡")}},
+		{TEXT("ph_binoculars"), {TEXT("BINOCULARS"), TEXT("双眼鏡")}},
+		{TEXT("ph_wrench"), {TEXT("WRENCH"), TEXT("モンキーレンチ")}},
+		{TEXT("ph_pliers"), {TEXT("PLIERS"), TEXT("ペンチ")}},
+		{TEXT("ph_tgpliers"), {TEXT("GROOVE PLIERS"), TEXT("プライヤー")}},
+		{TEXT("sf_ender3"), {TEXT("ENDER-3"), TEXT("3Dプリンター")}},
+		{TEXT("sf_form3"), {TEXT("FORM 3"), TEXT("光造形プリンター")}},
+		{TEXT("sf_scissors"), {TEXT("SCISSORS"), TEXT("ハサミ")}},
+		{TEXT("sf_turntable"), {TEXT("TURNTABLE"), TEXT("ターンテーブル")}},
+	};
+	if (const FWgpDisplayName* N = Known.Find(Machine))
+	{
+		return *N;
+	}
+	FString En = Machine;
+	int32 Us;
+	if (En.FindChar(TEXT('_'), Us) && Us <= 6)
+	{
+		En.RightChopInline(Us + 1);
+	}
+	En.ReplaceInline(TEXT("_"), TEXT(" "));
+	return {En.ToUpper(), Machine};
+}
 
 struct FWgpRacerSetup
 {

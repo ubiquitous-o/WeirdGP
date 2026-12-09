@@ -6,6 +6,7 @@
   BaseColorTex (texture, default white), BaseColor (vector), Roughness (scalar).
 Two-sided, so garage meshes look right whatever their winding.
 /Game/WeirdGP/M_WgpGhost: translucent orange for hidden parts (ballast). BaseColor, Opacity.
+/Game/WeirdGP/M_WgpGlow: unlit glow (showroom, course lights). Color, Strength.
 """
 import unreal
 
@@ -76,4 +77,29 @@ gop.set_editor_property("default_value", 0.45)
 mel.connect_material_property(gop, "", unreal.MaterialProperty.MP_OPACITY)
 mel.recompile_material(ghost)
 eal.save_asset(GHOST, only_if_is_dirty=False)
+
+
+# /Game/WeirdGP/M_WgpGlow: unlit glowing colour for the showroom and course lights:
+# Color (vector) x Strength (scalar) into emissive.
+GLOW = f"{PATH}/M_WgpGlow"
+if eal.does_asset_exist(GLOW):
+    glow_m = eal.load_asset(GLOW)
+    mel.delete_all_material_expressions(glow_m)
+else:
+    glow_m = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
+        "M_WgpGlow", PATH, unreal.Material, unreal.MaterialFactoryNew())
+glow_m.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+glow_m.set_editor_property("two_sided", True)
+lcol = mel.create_material_expression(glow_m, unreal.MaterialExpressionVectorParameter, -600, 0)
+lcol.set_editor_property("parameter_name", "Color")
+lcol.set_editor_property("default_value", unreal.LinearColor(1.0, 0.1, 0.1, 1.0))
+lstr = mel.create_material_expression(glow_m, unreal.MaterialExpressionScalarParameter, -600, 250)
+lstr.set_editor_property("parameter_name", "Strength")
+lstr.set_editor_property("default_value", 4.0)
+lmul = mel.create_material_expression(glow_m, unreal.MaterialExpressionMultiply, -300, 100)
+mel.connect_material_expressions(lcol, "", lmul, "A")
+mel.connect_material_expressions(lstr, "", lmul, "B")
+mel.connect_material_property(lmul, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+mel.recompile_material(glow_m)
+eal.save_asset(GLOW, only_if_is_dirty=False)
 unreal.log("make_assets: done")

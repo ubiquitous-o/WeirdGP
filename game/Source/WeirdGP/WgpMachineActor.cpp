@@ -8,6 +8,8 @@
 #include "Dom/JsonObject.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
+#include "HAL/PlatformTime.h"
+#include "Misc/Paths.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "ProceduralMeshComponent.h"
 
@@ -19,6 +21,13 @@ AWgpMachineActor::AWgpMachineActor()
 
 void AWgpMachineActor::Build(const TArray<FString>& BodyNames, const TArray<TArray<TSharedPtr<FJsonValue>>>& Geoms, const FString& GlbPath, FString& OutWarning)
 {
+	// Cached: the machine select usually loaded it already.
+	Build(BodyNames, Geoms, WgpGlbCache::Get(GlbPath, BodyNames), OutWarning);
+}
+
+void AWgpMachineActor::Build(const TArray<FString>& BodyNames, const TArray<TArray<TSharedPtr<FJsonValue>>>& Geoms, const TSharedPtr<FWgpGlbAsset>& Asset, FString& OutWarning)
+{
+	const double T0 = FPlatformTime::Seconds();
 	for (int32 B = 0; B < BodyNames.Num(); ++B)
 	{
 		USceneComponent* F = NewObject<USceneComponent>(this, *FString::Printf(TEXT("Body_%s"), *BodyNames[B]));
@@ -28,21 +37,11 @@ void AWgpMachineActor::Build(const TArray<FString>& BodyNames, const TArray<TArr
 		Frames.Add(F);
 	}
 
-	FWgpGlb Glb;
-	FString Err;
-	if (!GlbPath.IsEmpty() && Glb.Load(GlbPath, BodyNames, Err))
+	if (Asset && Asset->bOk)
 	{
+		const FWgpGlb& Glb = Asset->Glb;
+		const TArray<UTexture2D*>& Decoded = WgpGlbCache::Textures(*Asset);
 		TArray<UMaterialInstanceDynamic*> Mats;
-		TArray<UTexture2D*> Decoded;
-		for (const FWgpGlbImage& Img : Glb.Images)
-		{
-			UTexture2D* T = WgpMat::HasTexturedBase() ? WgpMat::Decode(Img.Bytes) : nullptr;
-			Decoded.Add(T);
-			if (T)
-			{
-				Textures.Add(T);
-			}
-		}
 		for (const FWgpGlbMaterial& M : Glb.Materials)
 		{
 			UTexture2D* T = Decoded.IsValidIndex(M.Image) ? Decoded[M.Image] : nullptr;
@@ -76,12 +75,14 @@ void AWgpMachineActor::Build(const TArray<FString>& BodyNames, const TArray<TArr
 				PM->SetMaterial(S, Mats.IsValidIndex(Sec.Material) && Mats[Sec.Material] ? Mats[Sec.Material] : DefaultMat);
 			}
 		}
+		UE_LOG(LogWgp, Display, TEXT("machine %s: built in %.0f ms on the game thread (glb loaded in %.0f ms)"),
+			*FPaths::GetBaseFilename(Asset->Path), 1000.0 * (FPlatformTime::Seconds() - T0), 1000.0 * Asset->Seconds);
 		return;
 	}
-	if (!GlbPath.IsEmpty())
+	if (Asset)
 	{
-		OutWarning = Err;
-		UE_LOG(LogWgp, Warning, TEXT("%s; drawing collision boxes instead"), *Err);
+		OutWarning = Asset->Error;
+		UE_LOG(LogWgp, Warning, TEXT("%s; drawing collision boxes instead"), *Asset->Error);
 	}
 	for (int32 B = 0; B < BodyNames.Num() && B < Geoms.Num(); ++B)
 	{

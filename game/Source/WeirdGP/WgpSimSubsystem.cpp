@@ -46,6 +46,10 @@ FWgpEntry FWgpEntry::FromJson(const TSharedPtr<FJsonObject>& J)
 	J->TryGetStringField(TEXT("assist"), E.Assist);
 	J->TryGetBoolField(TEXT("free_pose"), E.bFreePose);
 	J->TryGetBoolField(TEXT("assist_ff"), E.bAssistFF);
+	J->TryGetNumberField(TEXT("trained_s"), E.TrainSeconds);
+	J->TryGetNumberField(TEXT("look_ahead"), E.LookAhead);
+	J->TryGetBoolField(TEXT("sprint"), E.bSprint);
+	J->TryGetBoolField(TEXT("steer"), E.bSteer);
 	return E;
 }
 

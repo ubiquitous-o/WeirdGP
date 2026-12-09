@@ -19,6 +19,21 @@ namespace WgpMat
 	UMaterialInstanceDynamic* MakeGhost(UObject* Outer, const FLinearColor& Color, double Opacity = 0.45);
 	/** JPEG / PNG bytes -> transient sRGB texture, or null. */
 	UTexture2D* Decode(const TArray<uint8>& Bytes);
+	/** Call once on the game thread before DecodePixels runs on other threads (loads the image module). */
+	void PrepareDecode();
+	/**
+	 * Any thread: JPEG / PNG bytes -> box-filtered mip chain (BGRA), the top level shrunk by
+	 * halves to at most MaxSize on its longer side. False if the bytes do not decode.
+	 */
+	bool DecodePixels(const TArray<uint8>& Bytes, int32 MaxSize, TArray<TArray<FColor>>& OutMips, FIntPoint& OutSize);
+	/** Game thread: transient sRGB texture from DecodePixels' output (trilinear, with the mips). */
+	UTexture2D* MakeTextureMips(const TArray<TArray<FColor>>& Mips, FIntPoint Size);
 	/** 2x2 checker, nearest filtering, wraps. */
 	UTexture2D* Checker(const FColor& A, const FColor& B);
+	/** Glowing, unlit (/Game/WeirdGP/M_WgpGlow): Color x Strength. Opaque Make() if missing. */
+	UMaterialInstanceDynamic* MakeGlow(UObject* Outer, const FLinearColor& Color, double Strength = 4.0);
+	/** Size x Size texture from a pixel function (wraps, bilinear, with mips). */
+	UTexture2D* Generate(int32 Size, TFunctionRef<FColor(int32 X, int32 Y)> Pixel, bool bSRGB = true);
+	/** Tileable value noise in [0, 1], Cells cells across, Octaves layers. */
+	float Noise(int32 X, int32 Y, int32 Size, int32 Cells, int32 Octaves = 3, int32 Seed = 0);
 }

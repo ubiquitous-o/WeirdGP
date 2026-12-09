@@ -1,5 +1,7 @@
 #include "WgpHUD.h"
 
+#include "WgpInput.h"
+
 #include "WgpGameMode.h"
 #include "WgpRace.h"
 #include "CanvasItem.h"
@@ -49,16 +51,7 @@ void AWgpHUD::DrawHUD()
 		PlayerIndex = GetGameInstance()->GetLocalPlayers().IndexOfByKey(PlayerOwner->GetLocalPlayer());
 	}
 
-	// Countdown / GO / finish banner.
-	if (Race->GetPhase() == EWgpRacePhase::Countdown)
-	{
-		Text(FString::Printf(TEXT("%d"), FMath::CeilToInt(Race->GetCountdown())), W / 2, H * 0.35, 4.0 * U, FLinearColor(1, 0.85f, 0.1f), true);
-	}
-	else if (Race->GetPhase() == EWgpRacePhase::Running && Race->GetRaceTime() < 1.0)
-	{
-		Text(TEXT("GO!"), W / 2, H * 0.35, 4.0 * U, FLinearColor(0.3f, 1, 0.4f), true);
-	}
-
+	// Countdown and GO are drawn by SWgpRaceOverlay.
 	const double X = 24 * U;
 	double Y = 20 * U;
 	const double Line = 26 * U;
@@ -101,39 +94,32 @@ void AWgpHUD::DrawHUD()
 		{
 			Text(TEXT("NO GAMEPAD FOR THIS PLAYER"), W / 2, H * 0.62, 1.2 * U, FLinearColor(1, 0.3f, 0.2f), true);
 		}
+		const bool bNin = WgpButtons::IsNintendo();
+		const TCHAR* Rt = bNin ? TEXT("ZR") : TEXT("RT");
+		const TCHAR* Bk = bNin ? TEXT("-") : TEXT("Back");
+		const TCHAR* St = bNin ? TEXT("+") : TEXT("Start");
 		const FString Help = R.bKeyboard
-			? TEXT("Stick/Arrows: direction   RT: speed   A/Shift: boost   RS/Q E: camera   Back/Enter: respawn   Start/Esc: menu")
-			: TEXT("Stick: direction   RT: speed   A: boost   RS: camera   Back: respawn   Start: menu");
+			? FString::Printf(TEXT("Stick/Arrows: direction   %s: speed   A/Shift: boost   RS/Q E: camera   %s/Enter: respawn   %s/Esc: menu"), Rt, Bk, St)
+			: FString::Printf(TEXT("Stick: direction   %s: speed   A: boost   RS: camera   %s: respawn   %s: menu"), Rt, Bk, St);
 		Text(Help, X, H - 34 * U, 0.75 * U, FLinearColor(1, 1, 1, 0.8f));
 		return;
 	}
 
-	// Watching (stoic): standings of everyone.
-	Text(FString::Printf(TEXT("STOIC   LAPS %d   TIME %s"), Race->GetTotalLaps(), *Clock(Race->GetRaceTime())), X, Y, 1.1 * U, FLinearColor(1, 0.85f, 0.1f));
-	Y += Line * 1.4;
-	TArray<int32> Order;
-	for (int32 I = 0; I < Racers.Num(); ++I)
-	{
-		Order.Add(I);
-	}
-	Order.Sort([Race](int32 A, int32 B) { return Race->RankOf(A) < Race->RankOf(B); });
-	for (int32 I : Order)
-	{
-		const FWgpRacer& R = Racers[I];
-		const FString State = R.bFinished ? Clock(R.FinishTime) : FString::Printf(TEXT("lap %d  %.0f %%"), R.Laps + 1, 100.0 * FMath::Max(0.0, R.Progress) / Race->GetOval().Length);
-		const FLinearColor C = I == Race->GetFollowIndex() ? FLinearColor(0.3f, 0.9f, 1.0f) : FLinearColor::White;
-		Text(FString::Printf(TEXT("%d. %-22s %s   %.2f m/s"), Race->RankOf(I), *R.Name, *State, R.Vel.Size()), X, Y, U, C);
-		Y += Line;
-	}
+	// Watching (stoic): standings are drawn by SWgpRaceOverlay; only the camera keys here.
 	const FLinearColor Hint(1, 1, 1, 0.8f);
+	// Button names as printed on the pad (WgpButtons): a Nintendo-layout pad says L / R, +.
+	const bool bN = WgpButtons::IsNintendo();
+	const TCHAR* LR = bN ? TEXT("L/R") : TEXT("LB/RB");
+	const TCHAR* Start = bN ? TEXT("+") : TEXT("Start");
+	const TCHAR* RTLT = bN ? TEXT("ZR,ZL") : TEXT("RT,LT");
 	if (Race->IsFreeCam())
 	{
-		Text(TEXT("FREE CAMERA   L stick / WASD: move   R stick / arrows / right-drag: look   RT,LT / E,Q: up, down   A / Shift: fast"), X, H - 58 * U, 0.75 * U, Hint);
-		Text(TEXT("Y / C: follow camera   R3 / V: reset   LB/RB or Z/X: follow next   Start/Esc: menu"), X, H - 34 * U, 0.75 * U, Hint);
+		Text(FString::Printf(TEXT("FREE CAMERA   L stick / WASD: move   R stick / arrows / right-drag: look   %s / E,Q: up, down   A / Shift: fast"), RTLT), X, H - 58 * U, 0.75 * U, Hint);
+		Text(FString::Printf(TEXT("Y / C: follow camera   R stick click / V: reset   D-pad <> / %s or Z/X: follow next   %s / Esc: menu"), LR, Start), X, H - 34 * U, 0.75 * U, Hint);
 	}
 	else
 	{
-		Text(TEXT("R stick / A,D: orbit   R stick up,down / R,F: tilt   L stick / W,S: zoom   R3 / V: reset"), X, H - 58 * U, 0.75 * U, Hint);
-		Text(TEXT("Y / C: free camera   LB/RB or Z/X: switch machine   Start/Esc: menu"), X, H - 34 * U, 0.75 * U, Hint);
+		Text(TEXT("R stick / A,D: orbit   R stick up,down / R,F: tilt   L stick / W,S: zoom   R stick click / V: reset"), X, H - 58 * U, 0.75 * U, Hint);
+		Text(FString::Printf(TEXT("Y / C: free camera   D-pad <> / %s or Z/X: switch machine   %s / Esc: menu"), LR, Start), X, H - 34 * U, 0.75 * U, Hint);
 	}
 }

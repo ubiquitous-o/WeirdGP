@@ -12,6 +12,13 @@
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "ProceduralMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Components/PostProcessComponent.h"
+#include "Components/ExponentialHeightFogComponent.h"
+#include "Components/SpotLightComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/TextRenderComponent.h"
+#include "Engine/StaticMesh.h"
 
 namespace
 {
@@ -25,6 +32,7 @@ namespace
 	constexpr double StuckRespawnS = 6.0;
 	constexpr double TargetRaceS = 80.0;     // pick the lap count so a race takes about this long
 	constexpr double TargetLapS = 30.0;      // size the course so a lap takes about this long
+	constexpr int32 StraightLaps = 5;        // the straight course is this many laps' length
 
 	/** Append a triangle that faces +Z under Unreal's winding (face normal = (B - C) x (A - C)). */
 	void AddTriUp(TArray<FVector>& V, TArray<int32>& T, const FVector& A, const FVector& B, const FVector& C)
@@ -103,13 +111,16 @@ bool AWgpRace::Begin(const FWgpRaceSetup& InSetup, FString& OutError)
 		MaxBl = FMath::Max(MaxBl, RS.Entry.BodyLength);
 		MinRef = FMath::Min(MinRef, RS.Entry.SpeedMax * (RS.Entry.IsArcade() ? 0.75 : 0.6));
 	}
-	const double HalfWidth = 2.0 * MaxBl;
+	// Wide enough for the whole field abreast on the start line.
+	const double HalfWidth = FMath::Max(2.0 * MaxBl, 0.75 * Setup.Racers.Num() * MaxBl);
 	const double TargetLength = TargetLapS * FMath::Max(MinRef, 0.05);
 	if (Setup.bStraight)
 	{
-		// Straight: one run of the same length as an oval lap, start to goal.
-		Oval.InitStraight(FMath::Max(TargetLength, 10.0 * MaxBl), HalfWidth);
-		CourseBl = FMath::Max(Oval.Length / 80.0, MaxBl);
+		// Straight: one long run, start to goal, StraightLaps times an oval lap. The course
+		// unit (grid spacing, floor checker, run-off) stays what one lap's length would give.
+		const double Lap = FMath::Max(TargetLength, 10.0 * MaxBl);
+		Oval.InitStraight(StraightLaps * Lap, HalfWidth);
+		CourseBl = FMath::Max(Lap / 80.0, MaxBl);
 	}
 	else
 	{
@@ -118,12 +129,12 @@ bool AWgpRace::Begin(const FWgpRaceSetup& InSetup, FString& OutError)
 		CourseBl = FMath::Max(Radius / 8.0, MaxBl);  // course.py's unit: grid spacing, floor checker
 	}
 
-	// Start grid: behind the line at s = 0, two abreast.
+	// Start: everyone abreast on one line just behind s = 0.
 	const FVector2D Start = Oval.Point(0.0);
 	const FVector2D Fwd = Oval.Tangent(0.0);
 	const FVector2D Left(-Fwd.Y, Fwd.X);
 	const double Yaw = FMath::Atan2(Fwd.Y, Fwd.X);
-	FollowAzimuth = FMath::RadiansToDegrees(Yaw);
+	FollowAzimuth = FMath::RadiansToDegrees(Yaw) + 180.0;  // the watching camera looks back at the field
 	TSharedRef<FJsonObject> Msg = MakeShared<FJsonObject>();
 	Msg->SetStringField(TEXT("op"), TEXT("start"));
 	TArray<TSharedPtr<FJsonValue>> Entries;
@@ -131,9 +142,9 @@ bool AWgpRace::Begin(const FWgpRaceSetup& InSetup, FString& OutError)
 	const int32 N = Setup.Racers.Num();
 	for (int32 I = 0; I < N; ++I)
 	{
-		const int32 Row = I / 2;
-		const double Lateral = N == 1 ? 0.0 : ((I % 2 == 0) ? -0.4 : 0.4) * Oval.HalfWidth;
-		const FVector2D P = Start - Fwd * (0.5 + 2.5 * Row) * CourseBl + Left * Lateral;
+		const double Spacing = 1.6 * Oval.HalfWidth / FMath::Max(N, 1);
+		const double Lateral = (I - (N - 1) / 2.0) * Spacing;
+		const FVector2D P = Start - Fwd * 0.7 * MaxBl + Left * Lateral;
 		Spawns.Add(P);
 		TSharedRef<FJsonObject> E = MakeShared<FJsonObject>();
 		E->SetStringField(TEXT("run"), Setup.Racers[I].Entry.Run);
@@ -243,10 +254,14 @@ bool AWgpRace::Begin(const FWgpRaceSetup& InSetup, FString& OutError)
 		}
 	}
 
+	GridSpots = Spawns;
+	GridDepth = 0.7 * MaxBl;
 	BuildCourse();
-	// One step with zero commands so every machine has a pose before the first frame.
+	BuildLighting();
+	// One step with the joints held so every machine has a pose before the first frame.
+	// They stand still (no policy) through the countdown: "READY?" for a second, then 3-2-1.
 	Phase = EWgpRacePhase::Countdown;
-	Countdown = 3.0;
+	Countdown = 4.0;
 	if (!StepOnce())
 	{
 		OutError = Error;
@@ -260,79 +275,237 @@ bool AWgpRace::Begin(const FWgpRaceSetup& InSetup, FString& OutError)
 	return true;
 }
 
+UStaticMeshComponent* AWgpRace::AddProp(UStaticMesh* Mesh, const FTransform& T, UMaterialInterface* Mat, bool bShadow)
+{
+	UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
+	C->SetStaticMesh(Mesh);
+	C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	C->SetupAttachment(RootComponent);
+	C->SetRelativeTransform(T);
+	C->SetMaterial(0, Mat);
+	C->SetCastShadow(bShadow);
+	C->RegisterComponent();
+	return C;
+}
+
 void AWgpRace::BuildCourse()
 {
+	// A small race circuit, everything scaled to the track: grass, asphalt with white edge
+	// lines, red / white kerbs through the corners, a chequered start line and grid marks,
+	// striped barriers, cones and a start gate. Visual only: the machines run on MuJoCo's
+	// flat floor and the barriers stand back from the track.
 	const double L = Oval.Length;
 	const int32 Segs = 240;
 	const double W = Oval.HalfWidth;
-	const double LineW = W * 0.08;  // course.py markers: radius half_width * 0.04
+	const double LineW = W * 0.05;
+	const double KerbW = W * 0.16;
+	const double WallGap = W * 0.75;        // track edge to barrier
+	const double WallH = FMath::Max(W * 0.22, 0.02);
+	const double Cm = WgpCoords::CmPerM;
+	const double Z0 = 0.0005 * FMath::Max(1.0, CourseBl / 0.2);  // a little above the floor
+	// Left of travel is the infield on the oval: the barrier there must not cross the middle.
+	const double InnerEdge = Oval.bStraight ? W + WallGap : FMath::Min(W + WallGap, 0.92 * Oval.R);
 
-	// The oval's ribbon is one lap; the straight's runs from behind the grid to past the goal.
-	const double RibbonFrom = Oval.bStraight ? -(1.0 + 2.5 * FMath::DivideAndRoundUp(Racers.Num(), 2)) * CourseBl : 0.0;
+	const double RibbonFrom = Oval.bStraight ? -3.0 * CourseBl - GridDepth : 0.0;
 	const double RibbonTo = Oval.bStraight ? L + 4.0 * CourseBl : L;
-	auto Ribbon = [&](double A, double B, double Z, TArray<FVector>& V, TArray<int32>& T) {
-		const int32 N = Oval.bStraight ? 1 : Segs;
+	auto Ribbon = [&](double A, double B, double Z, TArray<FVector>& V, TArray<int32>& T, double From, double To, int32 N) {
 		for (int32 I = 0; I < N; ++I)
 		{
-			const double S0 = RibbonFrom + I * (RibbonTo - RibbonFrom) / N, S1 = RibbonFrom + (I + 1) * (RibbonTo - RibbonFrom) / N;
+			const double S0 = From + I * (To - From) / N, S1 = From + (I + 1) * (To - From) / N;
 			const FVector2D C0 = Oval.Point(S0), C1 = Oval.Point(S1);
 			const FVector2D T0 = Oval.Tangent(S0), T1 = Oval.Tangent(S1);
 			const FVector2D N0(-T0.Y, T0.X), N1(-T1.Y, T1.X);
 			AddQuadUp(V, T, WgpCoords::Pos(C0 + N0 * A, Z), WgpCoords::Pos(C1 + N1 * A, Z), WgpCoords::Pos(C1 + N1 * B, Z), WgpCoords::Pos(C0 + N0 * B, Z));
 		}
 	};
-	auto Across = [&](double S, double Width, double Z, TArray<FVector>& V, TArray<int32>& T) {
-		const FVector2D C = Oval.Point(S), Tg = Oval.Tangent(S), Nn(-Tg.Y, Tg.X);
-		const FVector2D A = C - Tg * Width / 2, B = C + Tg * Width / 2;
-		AddQuadUp(V, T, WgpCoords::Pos(A - Nn * W, Z), WgpCoords::Pos(B - Nn * W, Z), WgpCoords::Pos(B + Nn * W, Z), WgpCoords::Pos(A + Nn * W, Z));
+	auto Full = [&](double A, double B, double Z, TArray<FVector>& V, TArray<int32>& T) {
+		Ribbon(A, B, Z, V, T, RibbonFrom, RibbonTo, Oval.bStraight ? 1 : Segs);
 	};
+	int32 Section = 0;
 
-	// Floor: a checker of one body length, big enough to hide the edge.
+	// Grass: two greens of soft noise with mowing stripes.
 	{
+		UTexture2D* Grass = WgpMat::Generate(256, [](int32 X, int32 Y) {
+			const float N = WgpMat::Noise(X, Y, 256, 6, 4, 11);
+			const float Stripe = ((Y / 64) % 2) ? 1.0f : 0.86f;
+			const float G = (0.55f + 0.45f * N) * Stripe;
+			return FColor(uint8(60 * G), uint8(122 * G), uint8(48 * G));
+		});
 		TArray<FVector> V;
 		TArray<int32> T;
 		const double Ex = Oval.Extent().X + FloorMarginBl * CourseBl, Ey = Oval.Extent().Y + FloorMarginBl * CourseBl;
 		AddQuadUp(V, T, WgpCoords::Pos(-Ex, -Ey, 0), WgpCoords::Pos(Ex, -Ey, 0), WgpCoords::Pos(Ex, Ey, 0), WgpCoords::Pos(-Ex, Ey, 0));
-		UTexture2D* Checker = WgpMat::Checker(FColor(219, 214, 204), FColor(199, 194, 184));
-		AddSection(CourseMesh, 0, V, T, WgpMat::Make(this, FLinearColor::White, Checker, 0.8), 2 * CourseBl * WgpCoords::CmPerM);
+		AddSection(CourseMesh, Section++, V, T, WgpMat::Make(this, FLinearColor::White, Grass, 0.95), 6 * CourseBl * Cm);
 	}
-	const double Z0 = 0.0005 * FMath::Max(1.0, CourseBl / 0.2);  // a little above the floor
+	// Asphalt: dark grey with fine speckle, plus a pale run-off strip either side.
+	{
+		UTexture2D* Asphalt = WgpMat::Generate(256, [](int32 X, int32 Y) {
+			const float N = WgpMat::Noise(X, Y, 256, 32, 2, 5);
+			const float Fine = WgpMat::Noise(X, Y, 256, 128, 1, 9);
+			const float G = 0.75f + 0.18f * N + 0.22f * (Fine - 0.5f);
+			return FColor(uint8(58 * G), uint8(58 * G), uint8(62 * G));
+		});
+		TArray<FVector> V;
+		TArray<int32> T;
+		Full(-W, W, Z0, V, T);
+		AddSection(CourseMesh, Section++, V, T, WgpMat::Make(this, FLinearColor::White, Asphalt, 0.85), 2 * W * Cm);
+		TArray<FVector> V2;
+		TArray<int32> T2;
+		Full(W + KerbW, InnerEdge, Z0, V2, T2);
+		Full(-W - WallGap, -W - KerbW, Z0, V2, T2);
+		AddSection(CourseMesh, Section++, V2, T2, WgpMat::Make(this, FLinearColor(0.55f, 0.52f, 0.47f), nullptr, 0.95));
+	}
+	// White edge lines.
 	{
 		TArray<FVector> V;
 		TArray<int32> T;
-		Ribbon(-W, W, Z0, V, T);
-		AddSection(CourseMesh, 1, V, T, WgpMat::Make(this, FLinearColor(0.32f, 0.32f, 0.34f), nullptr, 0.9));
+		Full(W - LineW, W, Z0 * 2, V, T);
+		Full(-W, -W + LineW, Z0 * 2, V, T);
+		AddSection(CourseMesh, Section++, V, T, WgpMat::Make(this, FLinearColor(0.9f, 0.9f, 0.9f), nullptr, 0.7));
 	}
+	// Kerbs: red and white blocks just outside the lines, through every corner (the straight
+	// course: along the first and last stretch).
 	{
-		TArray<FVector> V;
-		TArray<int32> T;
-		Ribbon(W - LineW, W, Z0 * 2, V, T);  // inside (left of travel): red, like course.py
-		AddSection(CourseMesh, 2, V, T, WgpMat::Make(this, FLinearColor(0.9f, 0.3f, 0.2f)));
-	}
-	{
-		TArray<FVector> V;
-		TArray<int32> T;
-		Ribbon(-W, -W + LineW, Z0 * 2, V, T);  // outside: blue
-		AddSection(CourseMesh, 3, V, T, WgpMat::Make(this, FLinearColor(0.2f, 0.4f, 0.9f)));
-	}
-	{
-		TArray<FVector> V;
-		TArray<int32> T;
-		Across(0.0, LineW * 2, Z0 * 2, V, T);
+		TArray<FVector> VR, VW;
+		TArray<int32> TR, TW;
+		const double BlockL = FMath::Max(KerbW * 2.5, 1e-3);
+		auto Kerb = [&](double From, double To) {
+			const int32 N = FMath::Max(1, FMath::RoundToInt((To - From) / BlockL));
+			for (int32 I = 0; I < N; ++I)
+			{
+				const double A = From + I * (To - From) / N, B = From + (I + 1) * (To - From) / N;
+				TArray<FVector>& V = (I % 2) ? VW : VR;
+				TArray<int32>& T = (I % 2) ? TW : TR;
+				Ribbon(W, W + KerbW, Z0 * 2, V, T, A, B, 2);
+				Ribbon(-W - KerbW, -W, Z0 * 2, V, T, A, B, 2);
+			}
+		};
 		if (Oval.bStraight)
 		{
-			Across(L, LineW * 4, Z0 * 2, V, T);  // goal
+			const double KerbLen = 0.15 * L / StraightLaps;  // as on one lap's length
+			Kerb(RibbonFrom, FMath::Min(RibbonFrom + KerbLen, L));
+			Kerb(FMath::Max(L - KerbLen, 0.0), RibbonTo);
 		}
-		AddSection(CourseMesh, 4, V, T, WgpMat::Make(this, FLinearColor(0.95f, 0.95f, 0.95f)));
+		else
+		{
+			const double PiR = UE_DOUBLE_PI * Oval.R;
+			Kerb(Oval.S, Oval.S + PiR);
+			Kerb(2 * Oval.S + PiR, 2 * Oval.S + 2 * PiR);
+		}
+		AddSection(CourseMesh, Section++, VR, TR, WgpMat::Make(this, FLinearColor(0.75f, 0.05f, 0.04f), nullptr, 0.6));
+		AddSection(CourseMesh, Section++, VW, TW, WgpMat::Make(this, FLinearColor(0.92f, 0.92f, 0.92f), nullptr, 0.6));
 	}
+	// Chequered start line (and goal on the straight), and a white bar in front of each
+	// grid slot.
 	{
+		const double Cell = 2.0 * W / 12.0;
+		UTexture2D* Chk = WgpMat::Checker(FColor(240, 240, 240), FColor(15, 15, 15));
 		TArray<FVector> V;
 		TArray<int32> T;
-		for (int32 K = 1; K < NumCheckpoints; ++K)
+		auto Across = [&](double S0, double S1) {
+			const FVector2D A = Oval.Point(S0), B = Oval.Point(S1), Tg = Oval.Tangent(S0), Nn(-Tg.Y, Tg.X);
+			AddQuadUp(V, T, WgpCoords::Pos(A - Nn * W, Z0 * 3), WgpCoords::Pos(B - Nn * W, Z0 * 3), WgpCoords::Pos(B + Nn * W, Z0 * 3), WgpCoords::Pos(A + Nn * W, Z0 * 3));
+		};
+		Across(0.0, 2 * Cell);
+		if (Oval.bStraight)
 		{
-			Across(K * L / NumCheckpoints, LineW * 0.6, Z0 * 2, V, T);
+			Across(L, L + 2 * Cell);
 		}
-		AddSection(CourseMesh, 5, V, T, WgpMat::Make(this, FLinearColor(0.95f, 0.8f, 0.2f)));
+		AddSection(CourseMesh, Section++, V, T, WgpMat::Make(this, FLinearColor::White, Chk, 0.7), 2 * Cell * Cm);
+
+		TArray<FVector> VG;
+		TArray<int32> TG;
+		const FVector2D Tg = Oval.Tangent(0.0), Nn(-Tg.Y, Tg.X);
+		const double Half = FMath::Min(0.8 * W / FMath::Max(GridSpots.Num(), 1), 0.45 * W);
+		for (const FVector2D& P : GridSpots)
+		{
+			const FVector2D F = P + Tg * GridDepth * 0.9;  // just in front of the machine
+			AddQuadUp(VG, TG, WgpCoords::Pos(F - Nn * Half, Z0 * 3), WgpCoords::Pos(F + Tg * LineW * 1.5 - Nn * Half, Z0 * 3),
+				WgpCoords::Pos(F + Tg * LineW * 1.5 + Nn * Half, Z0 * 3), WgpCoords::Pos(F + Nn * Half, Z0 * 3));
+		}
+		AddSection(CourseMesh, Section++, VG, TG, WgpMat::Make(this, FLinearColor(0.9f, 0.9f, 0.9f), nullptr, 0.7));
+	}
+	// Barriers: low walls with red / white stripes, both sides, standing back from the track.
+	{
+		UTexture2D* Stripes = WgpMat::Generate(64, [](int32 X, int32 Y) {
+			return (X / 32) % 2 ? FColor(235, 235, 235) : FColor(200, 18, 14);
+		});
+		TArray<FVector> V, N;
+		TArray<int32> T;
+		TArray<FVector2D> UV;
+		const double StripeL = FMath::Max(WallH * 3.0, 1e-3);
+		auto Wall = [&](double Off, double Facing) {
+			const int32 Count = Oval.bStraight ? 64 * StraightLaps : Segs;
+			for (int32 I = 0; I < Count; ++I)
+			{
+				const double S0 = RibbonFrom + I * (RibbonTo - RibbonFrom) / Count, S1 = RibbonFrom + (I + 1) * (RibbonTo - RibbonFrom) / Count;
+				const FVector2D T0 = Oval.Tangent(S0), T1 = Oval.Tangent(S1);
+				const FVector2D N0(-T0.Y, T0.X), N1(-T1.Y, T1.X);
+				const FVector2D A = Oval.Point(S0) + N0 * Off, B = Oval.Point(S1) + N1 * Off;
+				const FVector Nrm = WgpCoords::Dir(-N0.X * Facing, -N0.Y * Facing, 0.0);  // towards the track
+				const int32 Base = V.Num();
+				V.Append({WgpCoords::Pos(A, 0.0), WgpCoords::Pos(B, 0.0), WgpCoords::Pos(B, WallH), WgpCoords::Pos(A, WallH)});
+				N.Append({Nrm, Nrm, Nrm, Nrm});
+				UV.Append({FVector2D(S0 / StripeL, 1.0), FVector2D(S1 / StripeL, 1.0), FVector2D(S1 / StripeL, 0.0), FVector2D(S0 / StripeL, 0.0)});
+				T.Append({Base, Base + 1, Base + 2, Base, Base + 2, Base + 3});
+			}
+		};
+		Wall(InnerEdge, 1.0);
+		Wall(-W - WallGap, -1.0);
+		CourseMesh->CreateMeshSection_LinearColor(Section, V, T, N, UV, TArray<FLinearColor>(), TArray<FProcMeshTangent>(), false);
+		CourseMesh->SetMaterial(Section++, WgpMat::Make(this, FLinearColor::White, Stripes, 0.6));
+	}
+
+	// Props: a start gate over the line, cones on the corner apexes.
+	static UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	static UStaticMesh* Cone = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cone.Cone"));
+	{
+		const FVector2D P = Oval.Point(-0.05 * W), Tg = Oval.Tangent(0.0), Nn(-Tg.Y, Tg.X);
+		const double Yaw = WgpCoords::Yaw(FMath::RadiansToDegrees(FMath::Atan2(Tg.Y, Tg.X)));
+		const FRotator Rot(0.0, Yaw, 0.0);
+		const double Span = W + WallGap * 0.6;
+		const double H = 1.25 * W;
+		const double Post = 0.12 * W;
+		UMaterialInterface* Dark = WgpMat::Make(this, FLinearColor(0.02f, 0.02f, 0.025f), nullptr, 0.35);
+		UMaterialInterface* Beam = WgpMat::MakeGlow(this, FLinearColor(0.9f, 0.02f, 0.03f), 1.5);
+		for (double Side : {-1.0, 1.0})
+		{
+			const FVector2D Q = P + Nn * Side * Span;
+			AddProp(Cube, FTransform(Rot, WgpCoords::Pos(Q, H / 2), FVector(Post, Post, H) * Cm / 100.0), Dark);
+		}
+		const double BeamH = 0.28 * W;
+		AddProp(Cube, FTransform(Rot, WgpCoords::Pos(P, H - BeamH / 2), FVector(Post * 0.8, 2 * Span + Post, BeamH) * Cm / 100.0), Beam);
+		for (double Face : {-1.0, 1.0})
+		{
+			UTextRenderComponent* Txt = NewObject<UTextRenderComponent>(this);
+			Txt->SetupAttachment(RootComponent);
+			Txt->SetText(FText::FromString(TEXT("WEIRD GP")));
+			Txt->SetHorizontalAlignment(EHTA_Center);
+			Txt->SetVerticalAlignment(EVRTA_TextCenter);
+			Txt->SetWorldSize(BeamH * 0.75 * Cm);
+			Txt->SetTextRenderColor(FColor::White);
+			const FVector2D At = P - Tg * Face * (Post * 0.45);
+			Txt->SetRelativeLocation(WgpCoords::Pos(At, H - BeamH / 2));
+			Txt->SetRelativeRotation(FRotator(0.0, Yaw + (Face > 0 ? 180.0 : 0.0), 0.0));
+			Txt->SetCastShadow(false);
+			Txt->RegisterComponent();
+		}
+	}
+	if (!Oval.bStraight)
+	{
+		UMaterialInterface* Orange = WgpMat::Make(this, FLinearColor(1.0f, 0.3f, 0.02f), nullptr, 0.5);
+		const double PiR = UE_DOUBLE_PI * Oval.R;
+		for (double Apex : {Oval.S + PiR / 2, 2 * Oval.S + 1.5 * PiR})
+		{
+			for (int32 K = -1; K <= 1; ++K)
+			{
+				const double S = Apex + K * 0.6 * W;
+				const FVector2D T = Oval.Tangent(S), Nn(-T.Y, T.X);
+				const FVector2D Q = Oval.Point(S) + Nn * FMath::Min(W + KerbW + 0.35 * WallGap, 0.8 * Oval.R);  // inside of the corner (left of travel)
+				const double Sz = 0.18 * W;
+				AddProp(Cone, FTransform(FRotator::ZeroRotator, WgpCoords::Pos(Q, Sz / 2), FVector(Sz * 0.6, Sz * 0.6, Sz) * Cm / 100.0), Orange);
+			}
+		}
 	}
 }
 
@@ -454,6 +627,15 @@ bool AWgpRace::StepOnce()
 	TSharedRef<FJsonObject> Msg = MakeShared<FJsonObject>();
 	Msg->SetStringField(TEXT("op"), TEXT("step"));
 	Msg->SetArrayField(TEXT("cmds"), Cmds);
+	if (Phase != EWgpRacePhase::Running)
+	{
+		TArray<TSharedPtr<FJsonValue>> Hold;
+		for (int32 I = 0; I < Racers.Num(); ++I)
+		{
+			Hold.Add(MakeShared<FJsonValueBoolean>(true));
+		}
+		Msg->SetArrayField(TEXT("hold"), Hold);
+	}
 	FString Err;
 	TSharedPtr<FJsonObject> Reply = Sim->Request(Msg, Err, 10.0);
 	if (!Reply)
@@ -730,13 +912,51 @@ void AWgpRace::UpdateCameras(float DeltaSeconds, double Alpha)
 			FollowCamera->SetActorLocationAndRotation(FreePos, FRotator(FreePitch, FreeYaw, 0.0));
 		}
 	}
+	else if (Phase == EWgpRacePhase::Countdown && FollowCamera)
+	{
+		// Grid shot through the countdown: low, just past the line, looking back at the
+		// field and drifting across it. Cuts to the chase camera at GO.
+		const FVector2D Tg = Oval.Tangent(0.0), Nn(-Tg.Y, Tg.X);
+		const double W = Oval.HalfWidth;
+		const double U = FMath::Clamp(1.0 - Countdown / 4.0, 0.0, 1.0);
+		const double E = U * U * (3.0 - 2.0 * U);
+		const FVector Eye = WgpCoords::Pos(Oval.Point(0.0) + Tg * FMath::Lerp(1.9, 1.3, E) * W + Nn * FMath::Lerp(-0.9, 0.7, E) * W, FMath::Lerp(0.22, 0.4, E) * W);
+		const FVector Look = WgpCoords::Pos(Oval.Point(0.0) - Tg * GridDepth, 0.08 * W);
+		FollowCamera->SetActorLocationAndRotation(Eye, (Look - Eye).Rotation());
+		bWatchInit = false;
+	}
 	else if (Racers.IsValidIndex(FollowIndex))
 	{
-		// Watching: the camera keeps its direction (the course's start direction plus the
-		// viewer's orbit) and only follows the machine's position; it does not swing with
-		// the machine's motion. Tilt / zoom from the viewer.
+		// Watching: a camera in front of the machine, plus the viewer's orbit / tilt / zoom.
+		// Switching machine glides over instead of cutting.
 		const FWgpRacer& R = Racers[FollowIndex];
-		Place(FollowCamera, R, FollowAzimuth + OrbitDeg, TiltDeg, ZoomMul);
+		if (FollowCamera && R.Cur.Num() > 0)
+		{
+			double Arc, Dev;
+			Oval.Nearest(R.Pos, Arc, Dev);
+			const FVector2D T = Oval.Tangent(Arc);
+			// Ahead of the machine looking back at it, along the way it is actually going: its
+			// velocity, smoothed so its wobble does not shake the view, and the course direction
+			// when it is slow (velocity counts fully from 30 % of its top speed, not below 8 %).
+			const double KV = DeltaSeconds > 0.f ? 1.0 - FMath::Exp(-1.5 * DeltaSeconds) : 1.0;
+			FollowVel += (R.Vel - FollowVel) * KV;
+			const double Wv = FMath::Clamp((FollowVel.Size() / FMath::Max(R.SpeedMax, 1e-3) - 0.08) / 0.22, 0.0, 1.0);
+			const FVector2D Dir = T * (1.0 - Wv) + FollowVel.GetSafeNormal() * Wv;
+			const FVector2D Heading = Dir.IsNearlyZero() ? T : Dir.GetSafeNormal();
+			const double Want = FMath::RadiansToDegrees(FMath::Atan2(Heading.Y, Heading.X)) + 180.0;
+			const double K = DeltaSeconds > 0.f ? 1.0 - FMath::Exp(-2.5 * DeltaSeconds) : 1.0;
+			FollowAzimuth += FMath::UnwindDegrees(Want - FollowAzimuth) * K;
+			const FVector Root = FMath::Lerp(R.Prev[0].GetLocation(), R.Cur[0].GetLocation(), Alpha);
+			const FVector Look(Root.X, Root.Y, 0.4 * R.BodyLength * WgpCoords::CmPerM);
+			const double KG = DeltaSeconds > 0.f && bWatchInit ? 1.0 - FMath::Exp(-5.0 * DeltaSeconds) : 1.0;
+			WatchLook += (Look - WatchLook) * KG;
+			WatchBl += (R.BodyLength - WatchBl) * KG;
+			bWatchInit = true;
+			const double Az = FMath::DegreesToRadians(FollowAzimuth + OrbitDeg), El = FMath::DegreesToRadians(TiltDeg);
+			const FVector Fwd = WgpCoords::Dir(FMath::Cos(El) * FMath::Cos(Az), FMath::Cos(El) * FMath::Sin(Az), FMath::Sin(El));
+			const double Dist = ZoomMul * CamDistanceBl * WatchBl * WgpCoords::CmPerM;
+			FollowCamera->SetActorLocationAndRotation(WatchLook - Fwd * Dist, FRotator(TiltDeg, WgpCoords::Yaw(FollowAzimuth + OrbitDeg), 0.0));
+		}
 	}
 
 #if ENABLE_DRAW_DEBUG
@@ -824,7 +1044,7 @@ void AWgpRace::UpdateWatchInput(float DeltaSeconds, const FWgpPad& Pad)
 			FreePitch = FMath::Clamp(FreePitch + MY * 1.0, -89.0, 89.0);
 		}
 		// Speed scales with the course: about 1/12 lap per second, x3 when fast.
-		const double Speed = FMath::Max(Oval.Length / 12.0, 0.5) * WgpCoords::CmPerM * (bFast ? 3.0 : 1.0);
+		const double Speed = FMath::Max(Oval.Length / (Oval.bStraight ? 12.0 * StraightLaps : 12.0), 0.5) * WgpCoords::CmPerM * (bFast ? 3.0 : 1.0);
 		const double YawR = FMath::DegreesToRadians(FreeYaw);
 		const FVector Fwd(FMath::Cos(YawR), FMath::Sin(YawR), 0.0), Right(-FMath::Sin(YawR), FMath::Cos(YawR), 0.0);
 		const FVector2D M = Move.GetSafeNormal() * FMath::Min(1.0, Move.Size());
@@ -878,12 +1098,18 @@ void AWgpRace::Tick(float DeltaSeconds)
 		Pads.Merge(DebugPad);
 		Global.Merge(Pads);
 		Global.Merge(FWgpInput::ReadKeyboard(UGameplayStatics::GetPlayerController(this, 0)));
-		if (Global.bNext && !PrevGlobal.bNext)
+		// The triggers also switch machine while following (some pads send L / R as the
+		// triggers); in the free camera they fly up / down instead.
+		const bool bRT = Pads.Speed > 0.6, bLT = Pads.LeftTrigger > 0.6;
+		const bool bTrigNext = !bFreeCam && bRT && !bPrevRT, bTrigPrev = !bFreeCam && bLT && !bPrevLT;
+		bPrevRT = bRT;
+		bPrevLT = bLT;
+		if ((Global.bNext && !PrevGlobal.bNext) || bTrigNext)
 		{
 			FollowIndex = (FollowIndex + 1) % Racers.Num();
 			bFreeCam = false;
 		}
-		if (Global.bPrev && !PrevGlobal.bPrev)
+		if ((Global.bPrev && !PrevGlobal.bPrev) || bTrigPrev)
 		{
 			FollowIndex = (FollowIndex + Racers.Num() - 1) % Racers.Num();
 			bFreeCam = false;
@@ -960,4 +1186,160 @@ void AWgpRace::EndPlay(const EEndPlayReason::Type Reason)
 		Sim->Request(Msg, Err, 5.0);
 	}
 	Super::EndPlay(Reason);
+}
+
+void AWgpRace::BuildLighting()
+{
+	// Dusk race: the sun is low and orange (the game mode sets it), floodlight towers light
+	// the track with soft beams in a light haze, LED strips glow on the barriers, cat's-eye
+	// lights run along the edges, and a graded, slightly filmic post process ties it together.
+	const double W = Oval.HalfWidth;
+	const double Cm = WgpCoords::CmPerM;
+	const double WallGap = W * 0.75;
+	const double KerbW = W * 0.16;
+	const double InnerEdge = Oval.bStraight ? W + WallGap : FMath::Min(W + WallGap, 0.92 * Oval.R);
+	const double WallH = FMath::Max(W * 0.22, 0.02);
+	const double L = Oval.Length;
+	const double From = Oval.bStraight ? -3.0 * CourseBl - GridDepth : 0.0;
+	const double To = Oval.bStraight ? L + 4.0 * CourseBl : L;
+	static UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+
+	// Post process: warm highlights, cool shadows, bloom, a little lens flare, grain, vignette.
+	{
+		UPostProcessComponent* PP = NewObject<UPostProcessComponent>(this);
+		PP->SetupAttachment(RootComponent);
+		PP->bUnbound = true;
+		FPostProcessSettings& S = PP->Settings;
+		S.bOverride_BloomIntensity = true;
+		S.BloomIntensity = 1.1f;
+		S.bOverride_AutoExposureBias = true;
+		S.AutoExposureBias = -0.2f;
+		S.bOverride_ColorSaturation = true;
+		S.ColorSaturation = FVector4(1.12, 1.08, 1.0, 1.0);
+		S.bOverride_ColorContrast = true;
+		S.ColorContrast = FVector4(1.08, 1.08, 1.1, 1.0);
+		S.bOverride_ColorGainHighlights = true;
+		S.ColorGainHighlights = FVector4(1.06, 1.0, 0.9, 1.0);
+		S.bOverride_ColorGammaShadows = true;
+		S.ColorGammaShadows = FVector4(0.94, 0.98, 1.08, 1.0);
+		S.bOverride_VignetteIntensity = true;
+		S.VignetteIntensity = 0.6f;
+		S.bOverride_LensFlareIntensity = true;
+		S.LensFlareIntensity = 0.5f;
+		S.bOverride_FilmGrainIntensity = true;
+		S.FilmGrainIntensity = 0.12f;
+		S.bOverride_SceneFringeIntensity = true;
+		S.SceneFringeIntensity = 0.6f;
+		S.bOverride_MotionBlurAmount = true;
+		S.MotionBlurAmount = 0.25f;
+		PP->RegisterComponent();
+	}
+	// Haze: volumetric fog, so the floodlights draw beams.
+	{
+		UExponentialHeightFogComponent* Fog = NewObject<UExponentialHeightFogComponent>(this);
+		Fog->SetupAttachment(RootComponent);
+		Fog->SetRelativeLocation(FVector(0, 0, -50));
+		Fog->SetFogDensity(0.004f);
+		Fog->SetFogHeightFalloff(0.6f);
+		Fog->SetFogMaxOpacity(0.55f);
+		Fog->SetFogInscatteringColor(FLinearColor(0.03f, 0.03f, 0.06f));
+		Fog->SetDirectionalInscatteringColor(FLinearColor(0.25f, 0.12f, 0.05f));
+		Fog->SetVolumetricFog(true);
+		Fog->SetVolumetricFogScatteringDistribution(0.6f);
+		Fog->SetVolumetricFogExtinctionScale(3.f);
+		Fog->SetVolumetricFogDistance(float(FMath::Max(40.0 * W, 6.0) * Cm));
+		Fog->RegisterComponent();
+	}
+
+	// Floodlight towers outside the barriers (the oval: on the outside of the loop).
+	{
+		UMaterialInterface* Pole = WgpMat::Make(this, FLinearColor(0.05f, 0.05f, 0.06f), nullptr, 0.4);
+		UMaterialInterface* Lamp = WgpMat::MakeGlow(this, FLinearColor(1.f, 0.9f, 0.75f), 30.f);
+		// The straight keeps the towers as far apart as on one lap's length (6 per lap); only
+		// every fourth one casts shadows there, to keep the cost down.
+		const int32 Towers = Oval.bStraight ? 6 * StraightLaps : 6;
+		const double Ht = 3.2 * W;
+		for (int32 K = 0; K < Towers; ++K)
+		{
+			const double S = From + (To - From) * (K + 0.5) / Towers;
+			const FVector2D C = Oval.Point(S), Tg = Oval.Tangent(S), Nn(-Tg.Y, Tg.X);
+			const double Side = Oval.bStraight ? (K % 2 ? 1.0 : -1.0) : -1.0;  // oval: outside (right of travel)
+			const double Off = (Side > 0 ? InnerEdge : W + WallGap) + 0.5 * W;
+			const FVector2D Base = C + Nn * Side * Off;
+			const FVector2D Aim2 = C - Nn * Side * 0.2 * W;
+			const FVector Head = WgpCoords::Pos(Base, Ht);
+			const FVector Aim = WgpCoords::Pos(Aim2, 0.0);
+			const FRotator Look = (Aim - Head).Rotation();
+			const double Post = 0.07 * W;
+			AddProp(Cube, FTransform(FRotator::ZeroRotator, WgpCoords::Pos(Base, Ht / 2), FVector(Post, Post, Ht) * Cm / 100.0), Pole);
+			// Lamp bank: a bright panel facing the track.
+			AddProp(Cube, FTransform(FRotator(Look.Pitch + 90.0, Look.Yaw, 0.0), Head, FVector(0.5 * W, 0.04 * W, 0.28 * W) * Cm / 100.0), Lamp, false);
+
+			USpotLightComponent* Spot = NewObject<USpotLightComponent>(this);
+			Spot->SetupAttachment(RootComponent);
+			Spot->SetMobility(EComponentMobility::Movable);
+			Spot->SetWorldLocationAndRotation(Head - Look.Vector() * 0.05 * W * Cm, Look);
+			const double D = (Aim - Head).Size() / Cm;  // metres
+			Spot->SetIntensityUnits(ELightUnits::Candelas);
+			Spot->SetIntensity(float(30.0 * D * D));
+			Spot->SetLightColor(FLinearColor(1.f, 0.9f, 0.78f));
+			Spot->SetAttenuationRadius(float(3.5 * D * Cm));
+			Spot->SetInnerConeAngle(22.f);
+			Spot->SetOuterConeAngle(42.f);
+			Spot->SetSourceRadius(float(0.2 * W * Cm));
+			Spot->SetVolumetricScatteringIntensity(2.5f);
+			Spot->SetCastShadows(Oval.bStraight ? K % 4 == 0 : K % 2 == 0);
+			Spot->RegisterComponent();
+		}
+	}
+	// Red glow under the start gate.
+	{
+		const FVector2D P = Oval.Point(0.0);
+		UPointLightComponent* Pt = NewObject<UPointLightComponent>(this);
+		Pt->SetupAttachment(RootComponent);
+		Pt->SetMobility(EComponentMobility::Movable);
+		Pt->SetWorldLocation(WgpCoords::Pos(P, 1.0 * W));
+		Pt->SetIntensityUnits(ELightUnits::Candelas);
+		Pt->SetIntensity(float(6.0 * W * W));
+		Pt->SetLightColor(FLinearColor(1.f, 0.08f, 0.06f));
+		Pt->SetAttenuationRadius(float(4.0 * W * Cm));
+		Pt->SetCastShadows(false);
+		Pt->RegisterComponent();
+	}
+
+	// LED strips on top of the barriers, and cat's-eyes along both edges of the track.
+	{
+		TArray<FVector> V;
+		TArray<int32> T;
+		TArray<FVector> VE;
+		TArray<int32> TE;
+		const int32 Segs = Oval.bStraight ? 64 * StraightLaps : 240;
+		auto Strip = [&](double Off) {
+			for (int32 I = 0; I < Segs; ++I)
+			{
+				const double S0 = From + I * (To - From) / Segs, S1 = From + (I + 1) * (To - From) / Segs;
+				const FVector2D T0 = Oval.Tangent(S0), T1 = Oval.Tangent(S1);
+				const FVector2D N0(-T0.Y, T0.X), N1(-T1.Y, T1.X);
+				const double H = 0.03 * W, Z = WallH * 1.002;
+				AddQuadUp(V, T, WgpCoords::Pos(Oval.Point(S0) + N0 * (Off - H), Z), WgpCoords::Pos(Oval.Point(S1) + N1 * (Off - H), Z),
+					WgpCoords::Pos(Oval.Point(S1) + N1 * (Off + H), Z), WgpCoords::Pos(Oval.Point(S0) + N0 * (Off + H), Z));
+			}
+		};
+		Strip(InnerEdge);
+		Strip(-W - WallGap);
+		const double Step = 0.5 * W, Sz = 0.035 * W, Z = 0.004 * FMath::Max(1.0, CourseBl / 0.2);
+		for (double S = From; S < To; S += Step)
+		{
+			const FVector2D C = Oval.Point(S), Tg = Oval.Tangent(S), Nn(-Tg.Y, Tg.X);
+			for (double Side : {-1.0, 1.0})
+			{
+				const FVector2D Q = C + Nn * Side * (W + KerbW + 0.08 * W);
+				AddQuadUp(VE, TE, WgpCoords::Pos(Q - Tg * Sz - Nn * Sz, Z), WgpCoords::Pos(Q + Tg * Sz - Nn * Sz, Z),
+					WgpCoords::Pos(Q + Tg * Sz + Nn * Sz, Z), WgpCoords::Pos(Q - Tg * Sz + Nn * Sz, Z));
+			}
+		}
+		int32 Section = CourseMesh->GetNumSections();
+		AddSection(CourseMesh, Section++, V, T, WgpMat::MakeGlow(this, FLinearColor(1.f, 0.05f, 0.08f), 8.f));
+		AddSection(CourseMesh, Section++, VE, TE, WgpMat::MakeGlow(this, FLinearColor(0.55f, 0.8f, 1.f), 12.f));
+	}
 }
