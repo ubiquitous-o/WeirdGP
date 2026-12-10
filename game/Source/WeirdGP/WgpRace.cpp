@@ -339,6 +339,8 @@ bool AWgpRace::Begin(const FWgpRaceSetup& InSetup, FString& OutError)
 	Countdown = 4.0;
 	// Before it, the entry intro: back of the grid first, the pole sitter last.
 	IntroOrder.Reset();
+	IntroFrames.Reset();
+	bIntroFramed = false;
 	for (int32 I = 0; I < Racers.Num(); ++I)
 	{
 		IntroOrder.Add(I);
@@ -1264,12 +1266,18 @@ bool AWgpRace::StepOnce()
 	Msg->SetArrayField(TEXT("cmds"), Cmds);
 	if (Phase != EWgpRacePhase::Running)
 	{
-		TArray<TSharedPtr<FJsonValue>> Hold;
+		// Before GO the policies are off. While the entry intro shows the machines, every one
+		// of them flexes its joints on the spot (the select screen's little dance, each a beat
+		// apart); from the flight to the grid on they stand at rest.
+		const bool bDance = bIntro && IntroTime < Racers.Num() * IntroShot;
+		TArray<TSharedPtr<FJsonValue>> Hold, Emote;
 		for (int32 I = 0; I < Racers.Num(); ++I)
 		{
 			Hold.Add(MakeShared<FJsonValueBoolean>(true));
+			Emote.Add(MakeShared<FJsonValueNumber>(bDance ? IntroTime + 0.29 * I : -1.0));
 		}
 		Msg->SetArrayField(TEXT("hold"), Hold);
+		Msg->SetArrayField(TEXT("emote"), Emote);
 	}
 	FString Err;
 	TSharedPtr<FJsonObject> Reply = Sim->Request(Msg, Err, 10.0);
@@ -1418,6 +1426,34 @@ void AWgpRace::Respawn(int32 Index)
 	++R.Respawns;
 }
 
+void AWgpRace::ReturnToGrid()
+{
+	// Every machine back on its grid spot, facing down the course (as at the start).
+	const double Yaw = FMath::Atan2(Oval.Tangent(0.0).Y, Oval.Tangent(0.0).X);
+	for (int32 I = 0; I < Racers.Num() && I < GridSpots.Num(); ++I)
+	{
+		TSharedRef<FJsonObject> Msg = MakeShared<FJsonObject>();
+		Msg->SetStringField(TEXT("op"), TEXT("place"));
+		Msg->SetNumberField(TEXT("i"), I);
+		Msg->SetNumberField(TEXT("x"), GridSpots[I].X);
+		Msg->SetNumberField(TEXT("y"), GridSpots[I].Y);
+		Msg->SetNumberField(TEXT("yaw"), Yaw);
+		FString Err;
+		if (!Sim->Request(Msg, Err))
+		{
+			Error = Err;
+			return;
+		}
+		FWgpRacer& R = Racers[I];
+		R.Pos = GridSpots[I];
+		double S, D;
+		Oval.Nearest(R.Pos, S, D);
+		R.LastS = S;
+		R.Progress = Oval.WrapDelta(S);
+		R.StuckRef = R.Progress;
+	}
+}
+
 void AWgpRace::Finish(int32 Index)
 {
 	const bool bFirst = !Racers.ContainsByPredicate([](const FWgpRacer& X) { return X.bFinished; });
@@ -1551,6 +1587,35 @@ void AWgpRace::UpdateCameras(float DeltaSeconds, double Alpha)
 		{
 			R.Visual->SetPoses(Poses);
 		}
+	}
+
+	// The entry intro's framing of each machine: its mesh bounds, followed slowly (the dance
+	// flexes them a few times a second; a lazy follow keeps a walking ladder in view without
+	// the shake). The size grows quickly and shrinks slowly, so a flex never crops it.
+	if (bIntro && Phase == EWgpRacePhase::Countdown)
+	{
+		const bool bFirst = IntroFrames.Num() != Racers.Num() || !bIntroFramed;
+		IntroFrames.SetNum(Racers.Num());
+		const double KPos = bFirst ? 1.0 : 1.0 - FMath::Exp(-1.5 * DeltaSeconds);
+		for (int32 I = 0; I < Racers.Num(); ++I)
+		{
+			const FWgpRacer& R = Racers[I];
+			if (!R.Visual || R.Cur.Num() == 0)
+			{
+				continue;
+			}
+			const FBox Bx = R.Visual->GetComponentsBoundingBox(true);
+			if (!Bx.IsValid)
+			{
+				continue;
+			}
+			const FVector C = Bx.GetCenter();
+			const double Rad = FMath::Max(0.5 * R.BodyLength, Bx.GetExtent().Size() / WgpCoords::CmPerM);
+			FVector4& F = IntroFrames[I];
+			const double KRad = bFirst ? 1.0 : 1.0 - FMath::Exp(-(Rad > F.W ? 3.0 : 0.5) * DeltaSeconds);
+			F = FVector4(FMath::Lerp(F.X, C.X, KPos), FMath::Lerp(F.Y, C.Y, KPos), FMath::Lerp(F.Z, C.Z, KPos), FMath::Lerp(F.W, Rad, KRad));
+		}
+		bIntroFramed = true;
 	}
 
 	// What a camera frames for a machine: its root across the ground, the middle of its mesh
@@ -2000,6 +2065,7 @@ void AWgpRace::Tick(float DeltaSeconds)
 		}
 		if (bWasShots && IntroTime >= Shots)
 		{
+			ReturnToGrid();  // the dance may have shuffled them: back on their spots, unseen from up high
 			EndIntro(1.8f);  // the intro sounds fade under the flight to the grid...
 			StartMusic();    // ...as the race music comes in
 		}
@@ -2205,24 +2271,22 @@ bool AWgpRace::IntroPose(double Alpha, FVector& OutEye, FRotator& OutRot) const
 	// the other (alternating sides) while easing in and rising a little.
 	auto Shot = [&](int32 K, double U, FVector& Eye, FVector& Look) {
 		const FWgpRacer& R = Racers[IntroOrder[K]];
-		const FVector Root = R.Cur.Num() > 0 ? FMath::Lerp(R.Prev[0].GetLocation(), R.Cur[0].GetLocation(), Alpha) : FVector::ZeroVector;
 		const double E = U * U * (3.0 - 2.0 * U);
 		const double Side = (K % 2 == 0) ? 1.0 : -1.0;
 		const double Az = FMath::DegreesToRadians(Head + Side * (-55.0 + 100.0 * E));  // from the machine towards the camera
 		const double El = FMath::DegreesToRadians(FMath::Lerp(10.0, 20.0, E));
-		// Frame the whole machine as it stands (its mesh bounds: a wrench may be up on end, pliers
-		// splayed), not just its body length from the root.
-		double Rad = 0.5 * R.BodyLength;
-		Look = FVector(Root.X, Root.Y, 0.45 * R.BodyLength * WgpCoords::CmPerM);
-		if (R.Visual)
+		// Frame the whole machine (its mesh bounds: a wrench may be up on end, pliers splayed),
+		// as tracked, slowly, in UpdateCameras: the machines dance through the intro and a
+		// camera on their raw bounds would shake.
+		if (!IntroFrames.IsValidIndex(IntroOrder[K]))
 		{
-			const FBox Bx = R.Visual->GetComponentsBoundingBox(true);
-			if (Bx.IsValid)
-			{
-				Look = Bx.GetCenter();
-				Rad = FMath::Max(Rad, Bx.GetExtent().Size() / WgpCoords::CmPerM);
-			}
+			const FVector Root = R.Cur.Num() > 0 ? R.Cur[0].GetLocation() : FVector::ZeroVector;
+			IntroFrames.SetNum(Racers.Num());
+			IntroFrames[IntroOrder[K]] = FVector4(Root.X, Root.Y, 0.45 * R.BodyLength * WgpCoords::CmPerM, 0.5 * R.BodyLength);
 		}
+		const FVector4& F = IntroFrames[IntroOrder[K]];
+		Look = FVector(F.X, F.Y, F.Z);
+		const double Rad = F.W;
 		const double Dist = FMath::Max(FMath::Max(FMath::Lerp(3.4, 2.4, E) * R.BodyLength, FMath::Lerp(3.6, 2.8, E) * Rad), 0.15);
 		Eye = Look + WgpCoords::Dir(FMath::Cos(El) * FMath::Cos(Az), FMath::Cos(El) * FMath::Sin(Az), FMath::Sin(El)) * Dist * WgpCoords::CmPerM;
 	};

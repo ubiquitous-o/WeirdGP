@@ -179,6 +179,30 @@ EMOTE_HZ = 1.3  # flexes per second
 EMOTE_AMP = 0.5  # x each joint's half range: a small hop at most (joints are strong)
 
 
+def _heading(v) -> float:
+    return math.atan2(v[1], v[0])
+
+
+def _hold_heading(d, axis: int, head: float) -> None:
+    """Turn the free root about the world vertical so its body axis `axis` heads `head`
+    again, and stop its spin about the vertical (tilting is left alone)."""
+    m = np.zeros(9)
+    mujoco.mju_quat2Mat(m, d.qpos[3:7])
+    rot = m.reshape(3, 3)
+    v = rot[:, axis]
+    if math.hypot(v[0], v[1]) > 0.2:  # not stood on end: its heading means something
+        a = head - _heading(v)
+        turn = np.array([math.cos(a / 2), 0.0, 0.0, math.sin(a / 2)])
+        q = np.zeros(4)
+        mujoco.mju_mulQuat(q, turn, d.qpos[3:7])
+        d.qpos[3:7] = q / np.linalg.norm(q)
+        mujoco.mju_quat2Mat(m, d.qpos[3:7])
+        rot = m.reshape(3, 3)
+    up = rot.T @ np.array([0.0, 0.0, 1.0])  # world vertical in the body frame (free-joint
+    w = d.qvel[3:6]                          # angular velocity is in body coordinates)
+    d.qvel[3:6] = w - np.dot(w, up) * up
+
+
 def scripted_step(r: Runner, emote_s: float | None) -> None:
     """One control period without the policy: joints held at the middle of their range
     (emote_s None) or flexing through it (a little dance for the machine select). The
@@ -194,11 +218,27 @@ def scripted_step(r: Runner, emote_s: float | None) -> None:
         env = min(1.0, emote_s / 0.25)  # ease in
         wave = np.sin(2 * math.pi * EMOTE_HZ * emote_s - 0.9 * k)
         ctrl = ctrl + r._show_mask * env * EMOTE_AMP * wave * spec.ctrl_half
+    # A dance stays on its spot: the flexing would walk some machines (a ladder) far off or
+    # turn them round, so the root is held where the dance began across the ground and in
+    # heading (it may still hop and tilt), and its drift in those stopped.
+    if emote_s is None:
+        r._dance_xy = None
+    elif getattr(r, "_dance_xy", None) is None:
+        r._dance_xy = d.qpos[0:2].copy()
+        m = np.zeros(9)
+        mujoco.mju_quat2Mat(m, d.qpos[3:7])
+        cols = m.reshape(3, 3)
+        r._dance_axis = int(np.argmin(np.abs(cols[2])))  # the body axis lying most level
+        r._dance_head = _heading(cols[:, r._dance_axis])
     r.guard.save(d)
     d.ctrl[:] = ctrl
     d.xfrc_applied[:] = 0.0
     for _ in range(DECIMATION):
         mujoco.mj_step(r.model, d)
+        if emote_s is not None:
+            d.qpos[0:2] = r._dance_xy
+            d.qvel[0:2] = 0.0
+            _hold_heading(d, r._dance_axis, r._dance_head)
     r.guard.check(d)
     r.reset_state()
 
@@ -247,6 +287,7 @@ class Sim:
                 elif i < len(hold) and hold[i]:
                     scripted_step(r, None)
                 else:
+                    r._dance_xy = None
                     r.step(np.array(c, dtype=float))
                 d = r.data
                 b = np.concatenate([d.xpos[1:], d.xquat[1:]], axis=1)
@@ -256,7 +297,9 @@ class Sim:
             self.t += DT
             return {"ok": True, "t": round(self.t, 4), "m": out}
         if op == "place":
-            place(self.runners[int(msg["i"])], msg["x"], msg["y"], msg["yaw"])
+            r = self.runners[int(msg["i"])]
+            place(r, msg["x"], msg["y"], msg["yaw"])
+            r._dance_xy = None
             return {"ok": True}
         if op == "stop":
             self.runners = []

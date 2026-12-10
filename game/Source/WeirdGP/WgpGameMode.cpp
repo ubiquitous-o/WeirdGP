@@ -204,6 +204,26 @@ void AWgpGameMode::AutoStep()
 	case 201:
 	case 203:
 	case 205:
+		// Each entry intro shot, twice (a third in and two thirds in), when the intro plays
+		// (no -WgpNoIntro): watch_introN_a / _b.
+		if (AutoStage == 201 && Race && Race->IsIntro() && Race->GetIntroIndex() != INDEX_NONE)
+		{
+			static int32 LastShot = 0;
+			static double ShotAt = 0.0;
+			static int32 Taken = 0;
+			const int32 Shot = Race->GetIntroShotNumber();
+			if (Shot != LastShot)
+			{
+				LastShot = Shot;
+				ShotAt = InStage;
+				Taken = 0;
+			}
+			if (Taken < 2 && InStage - ShotAt > (Taken == 0 ? 0.9 : 1.8))
+			{
+				AutoShot(*FString::Printf(TEXT("watch_intro%d_%s"), Shot, Taken == 0 ? TEXT("a") : TEXT("b")));
+				++Taken;
+			}
+		}
 		// The grid shot as the countdown runs (after the entry intro), once.
 		if (AutoStage == 201 && Race && AutoSub == 0 && Race->GetPhase() == EWgpRacePhase::Countdown && !Race->IsIntro() && Race->GetCountdown() < 2.6)
 		{

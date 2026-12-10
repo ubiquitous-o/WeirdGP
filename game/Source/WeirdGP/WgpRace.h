@@ -129,6 +129,7 @@ private:
 	bool IntroPose(double Alpha, FVector& OutEye, FRotator& OutRot) const;
 	void GridPose(FVector& OutEye, FVector& OutLook) const;
 	void FieldFrontPose(FVector& OutEye, FVector& OutLook) const;
+	void ReturnToGrid();
 	double NightLightScale() const;  // NightLights, a little lower for a field of big machines
 	void EndIntro(float FadeSeconds);
 	void StartMusic();
@@ -164,6 +165,8 @@ private:
 	FVector StartEye = FVector::ZeroVector;
 	FRotator StartRot = FRotator::ZeroRotator;
 	TArray<int32> IntroOrder;  // racer indices, back of the grid first
+	mutable TArray<FVector4> IntroFrames;  // per racer: where the intro shot looks (xyz, cm) and its radius (w, m), followed slowly
+	bool bIntroFramed = false;
 	// The two intro sounds, each started again (overlapping its tail) until every machine is shown.
 	TArray<TWeakObjectPtr<UAudioComponent>> IntroSes;
 	double IntroNextA = 0.0, IntroNextB = 0.0;
