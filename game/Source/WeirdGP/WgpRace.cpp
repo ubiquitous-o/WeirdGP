@@ -1768,14 +1768,29 @@ void AWgpRace::UpdateCameras(float DeltaSeconds, double Alpha)
 			const FVector2D Dir = T * (1.0 - Wv) + FollowVel.GetSafeNormal() * Wv;
 			const FVector2D Heading = Dir.IsNearlyZero() ? T : Dir.GetSafeNormal();
 			const double Want = FMath::RadiansToDegrees(FMath::Atan2(Heading.Y, Heading.X)) + 180.0;
-			const double K = DeltaSeconds > 0.f ? 1.0 - FMath::Exp(-2.5 * DeltaSeconds) : 1.0;
+			const double K = DeltaSeconds > 0.f ? 1.0 - FMath::Exp(-1.5 * DeltaSeconds) : 1.0;
 			FollowAzimuth += FMath::UnwindDegrees(Want - FollowAzimuth) * K;
 			FVector Look;
 			double Bl;
 			Frame(R, Look, Bl);
-			const double KG = DeltaSeconds > 0.f && bWatchInit ? 1.0 - FMath::Exp(-5.0 * DeltaSeconds) : 1.0;
-			WatchLook += (Look - WatchLook) * KG;
-			WatchBl += (Bl - WatchBl) * KG;
+			// A smooth track, not the machine's every lurch: the point looked at coasts along on
+			// the machine's smoothed velocity and is only gently pulled onto the machine itself,
+			// so a flailing, hopping or tumbling machine plays out in the frame instead of
+			// shaking the camera (a switch to another machine glides over the same way).
+			if (DeltaSeconds > 0.f && bWatchInit)
+			{
+				const double KPos = 1.0 - FMath::Exp(-2.0 * DeltaSeconds);
+				WatchLook += WgpCoords::Dir(FollowVel.X, FollowVel.Y, 0.0) * WgpCoords::CmPerM * DeltaSeconds;
+				WatchLook.X += (Look.X - WatchLook.X) * KPos;
+				WatchLook.Y += (Look.Y - WatchLook.Y) * KPos;
+				WatchLook.Z += (Look.Z - WatchLook.Z) * (1.0 - FMath::Exp(-1.2 * DeltaSeconds));  // hops: slower still
+				WatchBl += (Bl - WatchBl) * (1.0 - FMath::Exp(-0.8 * DeltaSeconds));  // its average size, not every flail
+			}
+			else
+			{
+				WatchLook = Look;
+				WatchBl = Bl;
+			}
 			bWatchInit = true;
 			const double Az = FMath::DegreesToRadians(FollowAzimuth + OrbitDeg), El = FMath::DegreesToRadians(TiltDeg);
 			const FVector Fwd = WgpCoords::Dir(FMath::Cos(El) * FMath::Cos(Az), FMath::Cos(El) * FMath::Sin(Az), FMath::Sin(El));
