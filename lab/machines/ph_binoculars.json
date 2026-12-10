@@ -3,6 +3,7 @@
   "name": "ph_binoculars",
   "class": "light",
   "note": "Poly Haven binoculars. Both barrels fold about the centre column. Strap left out.",
+  "self_collision": false,
   "arcade": {
     "speed_max": 0.8
   },
@@ -51,9 +52,9 @@
         {
           "type": "box",
           "size": [
-            0.026653,
-            0.041211,
-            0.02075
+            0.038075,
+            0.058873,
+            0.029643
           ],
           "pos": [
             0,
@@ -83,9 +84,9 @@
         {
           "type": "box",
           "size": [
-            0.028557,
-            0.044155,
-            0.022232
+            0.038075,
+            0.058873,
+            0.029643
           ],
           "pos": [
             0.038075,
@@ -168,8 +169,8 @@
             0
           ],
           "range": [
-            -0.0525,
-            0.0525
+            -0.0609,
+            0.0609
           ],
           "kp": 49.1,
           "kv": 0.981,
@@ -191,7 +192,7 @@
         {
           "type": "sphere",
           "size": [
-            0.0066
+            0.0088
           ],
           "pos": [
             0,
@@ -219,8 +220,8 @@
             0
           ],
           "range": [
-            -0.0353,
-            0.0353
+            -0.0471,
+            0.0471
           ],
           "kp": 49.1,
           "kv": 0.981,

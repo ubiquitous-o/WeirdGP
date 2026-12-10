@@ -8,7 +8,7 @@
     {
       "name": "body",
       "collision": "piece",
-      "shrink": 0.85,
+      "shrink": 1,
       "density": 321.2,
       "massOverride": null,
       "color": 0
@@ -17,7 +17,7 @@
       "name": "vinyl",
       "collision": "piece",
       "shrink": 0.05,
-      "density": 5084.0,
+      "density": 5084,
       "massOverride": null,
       "color": 1
     },

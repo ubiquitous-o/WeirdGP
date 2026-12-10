@@ -8,7 +8,7 @@
     {
       "name": "box",
       "collision": "part",
-      "shrink": 0.6,
+      "shrink": 1,
       "density": 3108.9,
       "massOverride": null,
       "color": 0
@@ -16,7 +16,7 @@
     {
       "name": "lid",
       "collision": "piece",
-      "shrink": 0.85,
+      "shrink": 1,
       "density": 3108.9,
       "massOverride": null,
       "color": 1

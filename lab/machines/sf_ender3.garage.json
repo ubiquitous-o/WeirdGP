@@ -2,14 +2,14 @@
   "source": {
     "asset": "sf_ender3",
     "gltf": "ender3.glb",
-    "scale": 0.35
+    "scale": 0.455
   },
   "parts": [
     {
       "name": "body",
       "collision": "piece",
       "shrink": 1,
-      "density": 2732.0,
+      "density": 1243.524,
       "massOverride": null,
       "color": 0
     },
@@ -17,7 +17,7 @@
       "name": "xaxis",
       "collision": "part",
       "shrink": 1,
-      "density": 26512.7,
+      "density": 12067.783,
       "massOverride": null,
       "color": 2
     },
@@ -25,7 +25,7 @@
       "name": "head",
       "collision": "part",
       "shrink": 1,
-      "density": 13728.7,
+      "density": 6248.891,
       "massOverride": null,
       "color": 3
     },
@@ -33,7 +33,7 @@
       "name": "bed",
       "collision": "part",
       "shrink": 1,
-      "density": 9927.7,
+      "density": 4518.79,
       "massOverride": null,
       "color": 3
     }
