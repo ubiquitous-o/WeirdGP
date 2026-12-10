@@ -29,6 +29,10 @@
 #include "Misc/Paths.h"
 #include "Engine/StaticMesh.h"
 
+// One knob for every night light at the circuit (stand lights, floodlight towers, the start
+// gate's glow and spots): 1 was the first tuning, too bright for the mist.
+static constexpr double NightLights = 0.8;
+
 // The scenery round the track (grandstands, sponsor boards, tyre stacks, floodlight towers) is
 // built at real size, whatever the machines: only the track itself (width, length, its lines,
 // kerbs, barriers and gate) scales with them. Sizes are in units of SceneU metres, so a tier of
@@ -928,7 +932,7 @@ void AWgpRace::BuildCourse()
 					L->SetWorldLocationAndRotation(Src, (Dst - Src).Rotation());
 					const double Dm = (Dst - Src).Size() / WgpCoords::CmPerM;
 					L->SetIntensityUnits(ELightUnits::Candelas);
-					L->SetIntensity(float(40.0 * Dm * Dm));
+					L->SetIntensity(float(NightLightScale() * 40.0 * Dm * Dm));
 					L->SetLightColor(FLinearColor(1.f, 0.93f, 0.85f));
 					L->SetAttenuationRadius(float(3.0 * Dm * WgpCoords::CmPerM));
 					L->SetInnerConeAngle(35.f);
@@ -1455,6 +1459,14 @@ void AWgpRace::CheckDone()
 	{
 		DoneDelay = 2.5;  // let the finish sink in before the results screen
 	}
+}
+
+double AWgpRace::NightLightScale() const
+{
+	// A field of big machines has a wider road, more and taller towers and more of them in view,
+	// so the same lights look brighter in the mist: down to 0.8 of that by twice the small road.
+	const double K = FMath::Max(1.0, Oval.HalfWidth / 1.2);
+	return NightLights * FMath::Lerp(1.0, 0.8, FMath::Clamp(K - 1.0, 0.0, 1.0));
 }
 
 int32 AWgpRace::RacerAtRank(int32 Rank) const
@@ -2350,28 +2362,36 @@ void AWgpRace::BuildLighting()
 		PP->RegisterComponent();
 	}
 	// Night mist: volumetric fog lit by the floodlights, so the towers glow and draw soft beams
-	// and the far stands fade into haze. Set in metres (not by the track width), so the mist is
-	// the same on every course; the first few metres stay clear, so the road and the machines
-	// near the camera read sharply.
+	// and the far stands fade into haze. Set in metres for the small-machine course and scaled
+	// with the road's width for bigger fields (below); the first few metres stay clear, so the
+	// road and the machines near the camera read sharply.
 	{
 		UExponentialHeightFogComponent* Fog = NewObject<UExponentialHeightFogComponent>(this);
 		Fog->SetupAttachment(RootComponent);
 		Fog->SetRelativeLocation(FVector(0, 0, -50));
-		Fog->SetFogDensity(0.19f);  // light over the road; the grass gets its own sheets below
-		Fog->SetFogHeightFalloff(1.0f);  // a ground mist: thinner above the towers
-		Fog->SetFogMaxOpacity(0.8f);
-		Fog->SetStartDistance(float(5.0 * Cm));
-		Fog->SetFogInscatteringColor(FLinearColor(0.035f, 0.04f, 0.055f));  // grey-blue night mist
-		Fog->SetDirectionalInscatteringColor(FLinearColor(0.08f, 0.05f, 0.03f));
+		// Tuned on a small field (the 2.4 m road). A field of big machines has a wider road and
+		// the cameras stand further back, so there would be more mist between the camera and the
+		// machines: thin it and push its distances out by the road's width over 2.4 m, so it
+		// looks the same as with small machines.
+		const double FogK = FMath::Max(1.0, W / 1.2);
+		Fog->SetFogDensity(float(1.5 / FogK));  // light over the road; the grass gets its own sheets below
+		Fog->SetFogHeightFalloff(float(1.0 / FogK));  // a ground mist: thinner above the towers
+		Fog->SetFogMaxOpacity(0.92f);
+		Fog->SetStartDistance(float(5.0 * FogK * Cm));
+		// A field of big machines sees much more lit mist (wider, more towers): its mist is darker,
+		// down to half as bright by twice the small road, so it does not wash out white.
+		const float FogDim = float(FMath::Lerp(1.0, 0.5, FMath::Clamp(FogK - 1.0, 0.0, 1.0)));
+		Fog->SetFogInscatteringColor(FLinearColor(0.035f, 0.04f, 0.055f) * FogDim);  // grey-blue night mist
+		Fog->SetDirectionalInscatteringColor(FLinearColor(0.08f, 0.05f, 0.03f) * FogDim);
 		Fog->SetVolumetricFog(true);
 		Fog->SetVolumetricFogScatteringDistribution(0.6f);
 		// Lit by many floodlights, a white mist washes the night out to a milky day; a darker,
 		// cooler albedo keeps it a night mist that glows only round the lamps.
-		Fog->SetVolumetricFogAlbedo(FColor(165, 172, 190));
-		Fog->SetVolumetricFogExtinctionScale(1.5f);
-		Fog->SetVolumetricFogStartDistance(float(1.5 * Cm));
-		Fog->SetVolumetricFogNearFadeInDistance(float(4.0 * Cm));  // clear round the machines
-		Fog->SetVolumetricFogDistance(float(80.0 * Cm));  // the same haze on every course
+		Fog->SetVolumetricFogAlbedo((FLinearColor(FColor(165, 172, 190)) * FogDim).ToFColor(true));
+		Fog->SetVolumetricFogExtinctionScale(3.0f);
+		Fog->SetVolumetricFogStartDistance(float(1.5 * FogK * Cm));
+		Fog->SetVolumetricFogNearFadeInDistance(float(4.0 * FogK * Cm));  // clear round the machines
+		Fog->SetVolumetricFogDistance(float(FMath::Min(80.0 * FogK, 300.0) * Cm));
 		if (bSummer)
 		{
 			// A thin, pale summer haze towards the horizon.
@@ -2437,7 +2457,7 @@ void AWgpRace::BuildLighting()
 			// Only a veil: the grass shows green through it (all three layers together stay under
 			// about 40 % opaque), and a dim glow, so the floodlit grass by the barriers does not turn
 			// into a white band.
-			MI->SetScalarParameterValue(TEXT("Density"), 0.22f);
+			MI->SetScalarParameterValue(TEXT("Density"), 1.0f);
 			MI->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.05f, 0.055f, 0.07f));
 			// Low and thick at the ground, thinner higher up.
 			const double Heights[] = {0.25, 0.7, 1.3};
@@ -2541,7 +2561,7 @@ void AWgpRace::BuildLighting()
 			const double D = (Aim - Head).Size() / Cm;  // metres
 			Spot->SetIntensityUnits(ELightUnits::Candelas);
 			// The straight is lit from both sides, so its pools overlap: dimmer there.
-			Spot->SetIntensity(float(22.0 * D * D));
+			Spot->SetIntensity(float(NightLightScale() * 22.0 * D * D));
 			Spot->SetLightColor(FLinearColor(1.f, 0.9f, 0.78f));
 			Spot->SetAttenuationRadius(float(3.5 * D * Cm));
 			// Wide enough that neighbouring pools overlap along the track and across a wide road.
@@ -2562,7 +2582,7 @@ void AWgpRace::BuildLighting()
 		Pt->SetMobility(EComponentMobility::Movable);
 		Pt->SetWorldLocation(WgpCoords::Pos(P, 1.0 * W));
 		Pt->SetIntensityUnits(ELightUnits::Candelas);
-		Pt->SetIntensity(float(6.0 * W * W));
+		Pt->SetIntensity(float(NightLightScale() * 6.0 * W * W));
 		Pt->SetLightColor(FLinearColor(1.f, 0.08f, 0.06f));
 		Pt->SetAttenuationRadius(float(4.0 * W * Cm));
 		Pt->SetCastShadows(false);
@@ -2581,7 +2601,7 @@ void AWgpRace::BuildLighting()
 			GateSpot->SetWorldLocationAndRotation(Src, (Sign - Src).Rotation());
 			const double Dm = (Sign - Src).Size() / Cm;
 			GateSpot->SetIntensityUnits(ELightUnits::Candelas);
-			GateSpot->SetIntensity(float(4.0 * Dm * Dm));
+			GateSpot->SetIntensity(float(NightLightScale() * 4.0 * Dm * Dm));
 			GateSpot->SetVolumetricScatteringIntensity(0.f);
 			GateSpot->SetLightColor(FLinearColor(1.f, 0.95f, 0.9f));
 			GateSpot->SetAttenuationRadius(float(3.0 * Dm * Cm));

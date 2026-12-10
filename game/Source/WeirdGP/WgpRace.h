@@ -129,6 +129,7 @@ private:
 	bool IntroPose(double Alpha, FVector& OutEye, FRotator& OutRot) const;
 	void GridPose(FVector& OutEye, FVector& OutLook) const;
 	void FieldFrontPose(FVector& OutEye, FVector& OutLook) const;
+	double NightLightScale() const;  // NightLights, a little lower for a field of big machines
 	void EndIntro(float FadeSeconds);
 	void StartMusic();
 	bool bMusicStarted = false;
