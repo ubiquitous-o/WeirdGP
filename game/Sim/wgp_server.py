@@ -183,6 +183,26 @@ def _heading(v) -> float:
     return math.atan2(v[1], v[0])
 
 
+DANCE_TILT = math.radians(12.0)  # a dance may rock the root this far from how it stood, no more
+
+
+def _limit_tilt(d, rest, limit: float) -> None:
+    """Keep the free root within `limit` of its rest orientation, so a tall machine (a 3D
+    printer) rocks in its dance but never topples; its spin is stopped when held back."""
+    q = d.qpos[3:7]
+    c = abs(float(np.dot(q, rest)))
+    ang = 2.0 * math.acos(min(1.0, c))
+    if ang <= limit:
+        return
+    sgn = 1.0 if np.dot(q, rest) >= 0.0 else -1.0
+    t = limit / ang  # slerp from rest towards q, as far as the limit
+    th = math.acos(min(1.0, c))
+    a, b = math.sin((1.0 - t) * th) / math.sin(th), math.sin(t * th) / math.sin(th)
+    out = a * rest + b * sgn * q
+    d.qpos[3:7] = out / np.linalg.norm(out)
+    d.qvel[3:6] = 0.0
+
+
 def _hold_heading(d, axis: int, head: float) -> None:
     """Turn the free root about the world vertical so its body axis `axis` heads `head`
     again, and stop its spin about the vertical (tilting is left alone)."""
@@ -230,6 +250,7 @@ def scripted_step(r: Runner, emote_s: float | None) -> None:
         cols = m.reshape(3, 3)
         r._dance_axis = int(np.argmin(np.abs(cols[2])))  # the body axis lying most level
         r._dance_head = _heading(cols[:, r._dance_axis])
+        r._dance_quat = d.qpos[3:7].copy()
     r.guard.save(d)
     d.ctrl[:] = ctrl
     d.xfrc_applied[:] = 0.0
@@ -238,6 +259,7 @@ def scripted_step(r: Runner, emote_s: float | None) -> None:
         if emote_s is not None:
             d.qpos[0:2] = r._dance_xy
             d.qvel[0:2] = 0.0
+            _limit_tilt(d, r._dance_quat, DANCE_TILT)
             _hold_heading(d, r._dance_axis, r._dance_head)
     r.guard.check(d)
     r.reset_state()

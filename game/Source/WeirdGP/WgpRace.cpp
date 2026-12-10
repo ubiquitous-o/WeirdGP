@@ -1274,7 +1274,10 @@ bool AWgpRace::StepOnce()
 		for (int32 I = 0; I < Racers.Num(); ++I)
 		{
 			Hold.Add(MakeShared<FJsonValueBoolean>(true));
-			Emote.Add(MakeShared<FJsonValueNumber>(bDance ? IntroTime + 0.29 * I : -1.0));
+			// Each starts a beat after the one before, from rest: the dance eases in over its first
+			// quarter second (starting it part-way through jolted a tall 3D printer over).
+			const double Since = IntroTime - 0.29 * I;
+			Emote.Add(MakeShared<FJsonValueNumber>(bDance && Since >= 0.0 ? Since : -1.0));
 		}
 		Msg->SetArrayField(TEXT("hold"), Hold);
 		Msg->SetArrayField(TEXT("emote"), Emote);
