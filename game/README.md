@@ -45,7 +45,7 @@
 | `-WgpUv=<exe>` | uv の場所（PATH にないとき） |
 | `-windowed` / `-ResX=<n> -ResY=<n>` | 全画面にせずウィンドウで起動する |
 | `-WgpAutoFullscreen=<秒>` | 自動テスト中、指定秒ごとに F11 を押し、1 秒後にウィンドウの状態をログ（`autotest: fullscreen`）に出して `WgpAuto_fs_<n>_{full,window}.png` を撮る |
-| `-WgpAutoTest=<run\|first>` | 自動テスト。タイトル → その機体で1人プレイ（play.py の `--dry-run` と同じ台本の運転）→ リザルト → 終了。スクショを `Saved/Screenshots/WgpAuto_{menu,race,results}.png`、結果を `Saved/Logs/WeirdGP.log`（`autotest:`）に出す。最長 600 秒。`-WgpAutoTest=menu` はレースをせず、パッド入力でタイトル → 機体選択を開いて一番下まで送り、`WgpAuto_{machines,machines_end}.png` を撮って終わる。`-WgpAutoTest=select` はストイックの機体選択（読み込み中 → 一番小さい機体 → 一番大きい機体 → 出走に入れる）から観戦までを通し、`WgpAuto_select_{loading,1,big,2,emote,3}.png` と `WgpAuto_race_*.png` を撮る。`-WgpAutoTest=watch` は NPC だけのストイックレースで観戦カメラを台本どおりに動かし（回り込み・ズーム → 自由カメラで前進・上昇）、`WgpAuto_watch_{follow,orbit,free}.png` を撮る |
+| `-WgpAutoTest=<run\|first>` | 自動テスト。タイトル → その機体で1人プレイ（play.py の `--dry-run` と同じ台本の運転）→ リザルト → 終了。スクショを `Saved/Screenshots/WgpAuto_{menu,race,results}.png`、結果を `Saved/Logs/WeirdGP.log`（`autotest:`）に出す。最長 600 秒。`-WgpAutoTest=menu` はレースをせず、パッド入力でタイトル → 機体選択を開いて一番下まで送り、`WgpAuto_{machines,machines_end}.png` を撮って終わる。`-WgpAutoTest=select` はストイックの機体選択（読み込み中 → 一番小さい機体 → 一番大きい機体 → 出走に入れる）から観戦までを通し、`WgpAuto_select_{loading,1,big,2,emote,3}.png` と `WgpAuto_race_*.png` を撮る。`-WgpAutoTest=watch` は NPC だけのストイックレースで観戦カメラを台本どおりに動かし（回り込み・ズーム → 自由カメラで前進・上昇）、`WgpAuto_watch_{follow,orbit,free}.png` を撮る（`-WgpNoIntro` なしなら紹介の各ショットも `WgpAuto_watch_intro<n>_{a,b}.png`） |
 | `-WgpAutoSelectMany` | `-WgpAutoTest=select` で、選んだ機体を全部外して（`WgpAuto_select_clear.png`）から 10 台続けて選び（`WgpAuto_select_many.png`）、その顔ぶれでレースする |
 | `-WgpAutoNpc=<n>` | 自動テストの NPC 数 |
 | `-WgpPad=<nintendo\|xbox>` | パッドのボタン配置（下の「ゲームパッドのボタン」）。既定は `Config/DefaultGame.ini` の `[WeirdGP] PadLayout`（Nintendo） |
@@ -158,7 +158,7 @@ WAV は取り込みにだけ使う（`Audio/.gitignore` で除外）。ログに
 
 ## スタート前の紹介と SE
 
-レースが始まると、まず**出走機の紹介**: グリッドの後ろの機体から順に、1 機 2.6 秒ずつ、カメラが機体の前を斜めから斜めへパンしながら寄る（左右交互）。左下に名前・和名・二つ名（赤い札）のプレートが滑り込む。紹介の音（2 つ）は紹介が終わるまで重ねて鳴らし直す。最後の機体のあと 2.2 秒でカメラが上を回って**全機体の後ろ**へ移動し、スタートゲート全体が入る位置で `READY?` → 3・2・1 → GO（カメラは少しずつ前へ寄る）。GO のあと、プレイヤーがいるレースは 1.8 秒この後ろからのショットのまま機体が走り出すのを見せ、そこから 1.6 秒かけて各プレイヤーのカメラへなめらかに移る。観戦（ストイック）は GO と同時に**全機体を前から**映すショットになり、3 秒後に順位表が左の外から上の行から順に滑り込むのと同時に、カメラが**1 位の機体**へ寄る。観戦中の R / L（Z / X、トリガー）はフォーカスを順位の 1 つ下 / 1 つ上の機体へ移す。出走は最大 12 台（`WgpMaxRacers`）。グリッドは 1 列 4 台までで、それより多いと後ろの列に並ぶ。紹介中は A / Enter / Space でグリッドへの移動まで飛ばせる。`-WgpNoIntro` で紹介なし。
+レースが始まると、まず**出走機の紹介**: グリッドの後ろの機体から順に、1 機 2.6 秒ずつ、カメラが機体の前を斜めから斜めへパンしながら寄る（左右交互）。左下に名前・和名・二つ名（赤い札）のプレートが滑り込む。紹介の間は全機体がその場で関節を揺らして踊る（選択画面と同じ動き。1 台ずつ少し遅れて始まる）。踊りの間、機体の位置と向きは固定され、傾きは 12° までに抑えるので倒れない（サイドカーの `scripted_step`）。カメラは機体の大きさと位置をゆっくり追うので、踊りで揺れない。踊りはグリッドへ移るところで止め、全機体をスタート位置に置き直す。紹介の音（2 つ）は紹介が終わるまで重ねて鳴らし直す。最後の機体のあと 2.2 秒でカメラが上を回って**全機体の後ろ**へ移動し、スタートゲート全体が入る位置で `READY?` → 3・2・1 → GO（カメラは少しずつ前へ寄る）。GO のあと、プレイヤーがいるレースは 1.8 秒この後ろからのショットのまま機体が走り出すのを見せ、そこから 1.6 秒かけて各プレイヤーのカメラへなめらかに移る。観戦（ストイック）は GO と同時に**全機体を前から**映すショットになり、3 秒後に順位表が左の外から上の行から順に滑り込むのと同時に、カメラが**1 位の機体**へ寄る。観戦中の R / L（Z / X、トリガー）はフォーカスを順位の 1 つ下 / 1 つ上の機体へ移す。出走は最大 12 台（`WgpMaxRacers`）。グリッドは 1 列 4 台までで、それより多いと後ろの列に並ぶ。紹介中は A / Enter / Space でグリッドへの移動まで飛ばせる。`-WgpNoIntro` で紹介なし。
 
 | 音 | いつ | 元 |
 | --- | --- | --- |

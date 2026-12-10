@@ -1,7 +1,32 @@
-# wgp-lab（フェーズ0）
+# wgp-lab
 
-日用品を MuJoCo 上で強化学習し、「目標速度ベクトル」に従って動けるか確かめる実験場。
-Unreal なし、Python のみ。設計は [../docs/design.md](../docs/design.md)。
+WeirdGP の機体づくりと学習（Python のみ）。日用品の 3D モデルから関節つきの機体を作り、MuJoCo / MuJoCo Warp の上で PPO で走り方を学習させる。ゲーム（[../game](../game/README.md)）はここの環境と学習済みの方策（`runs/`）をそのまま使う。設計は [../docs/design.md](../docs/design.md)。
+
+## フォルダ
+
+| フォルダ | 中身 |
+|---|---|
+| `wgp/` | Python パッケージ（学習・評価・ガレージのサーバなど。下の「構成」） |
+| `machines/` | 機体。`<名前>.json`（body.json: パーツ・関節・質量・当たり判定）、`.glb`（見た目）、`.garage.json`（ガレージの編集設定）。`ph_` は Poly Haven、`sf_` は Sketchfab のモデルから作ったもの。初期の箱の機体（`stapler`, `laptop`, `desk_lamp`）も残してある |
+| `runs/` | 学習結果。`YYYYMMDD_HHMM_<名前>/` に `policy.npz`（方策）、`ckpt.pt`（続きから学習する用）、`log.csv`。git には `policy.npz` と `ckpt.pt` だけ入れる |
+| `garage/` | ガレージ（ブラウザで動く機体エディタ）のフロントエンド |
+| `assets/` | 取ってきた元の 3D モデル（git 管理外。出典は [../CREDITS.md](../CREDITS.md)） |
+| `docs/` | モデル候補のメモ |
+
+## いまの学習の流れ（ゲームで使う機体）
+
+ゲームの機体は、まっすぐ全力で走る学習（sprint）のあと、曲がる目標に向かって走る学習（steer）で仕上げる。どちらも GPU。
+
+```bash
+uv run python -m wgp.train ph_ladder --backend gpu --sprint --iters 1500 --run sprint_ph_ladder
+uv run python -m wgp.train ph_ladder --backend gpu --steer --iters 600 --init sprint_ph_ladder --run steer_ph_ladder
+```
+
+- `--run` の名前の前に日時が付いて `runs/20261210_0822_steer_ph_ladder/` のようになる。`--init` などで名前だけ書くと、その名前のいちばん新しい run を使う
+- ゲームはメニューを開くたびに `runs/*/policy.npz` を読み直すので、学習が終われば（途中でも方策が書き出されれば）そのまま出てくる
+- 機体を実寸に直すのは `wgp.rescale`、見た目から質量を決め直すのは `wgp.massfix`。当たり判定や大きさを変えたら学習し直す
+
+ここから下は、最初の検証（フェーズ 0）から使っているコマンド。
 
 ## 使い方
 
@@ -21,7 +46,7 @@ uv run python -m wgp.course stapler --video
 uv run python -m wgp.check
 ```
 
-- `train`: 学習。`runs/<機体>/policy.npz`（方策の重み）と `log.csv` を出す
+- `train`: 学習。`runs/YYYYMMDD_HHMM_<名前>/` に `policy.npz`（方策の重み）、`ckpt.pt`、`log.csv` を出す。主なオプション: `--backend gpu`、`--sprint` / `--steer`、`--mode arcade`、`--init <run>`（続きから）、`--seed`
 - `course`: NPC ドライバーで楕円コースを1周。`runs/<機体>/lap.json`（合否）、`lap.png`（軌跡）、`lap.mp4`（動画）
 - `check`: 学習時の並列シミュレーションと、本番想定の逐次ステップで軌跡が一致するか確認
 - `bench`: 平地で直線の最高速（全開指令）と加速（90% に達するまでの秒数）を8方向から測り、`runs/<機体>/bench.json` に書く。`--cmd 0.7` で巡航の追従も測れる
@@ -81,7 +106,15 @@ uv run python -m wgp.garage                                  # http://127.0.0.1:
 | `wgp/check.py` | 学習経路と本番経路の軌跡一致テスト |
 | `wgp/assets.py` | Poly Haven の CC0 モデルを `assets/<id>/` に取得（出典を `source.json` に記録） |
 | `wgp/garage.py`, `garage/` | ガレージ（メッシュ → 機体の編集ツール）。サーバは保存・検証・物理プレビュー |
+| `wgp/autobuild.py` | 部品が別メッシュになっている Poly Haven のモデルから機体を自動で作る（ガレージと同じ 3 ファイルを書く） |
+| `wgp/rescale.py` | 機体を別の大きさ（実寸など）に直す。当たり判定・質量・関節の力・速さもまとめて合わせる |
+| `wgp/massfix.py` | 見た目のメッシュの体積 × 密度から、パーツごとの質量を決め直す |
+| `wgp/arcade.py`, `wgp/arcade_eval.py` | アーケードモード（ゲームが速さを決め、方策は動きだけ）の補助推進と、その評価 |
+| `wgp/play.py` | 自分で操作して走らせる |
+| `wgp/bench.py` | 直線の最高速と加速を測る |
+| `wgp/watch.py` | 学習中の方策を読み直しながらコースを走らせて見る |
+| `wgp/runs.py` | `runs/` の名前の解決（いちばん新しい run を探す） |
 
-## 合格条件
+## フェーズ 0 の合格条件
 
-楕円コース（直線 16 体長、コーナー半径 8 体長、幅 ±3 体長）を、コース外に出ずに1周する。
+楕円コース（直線 16 体長、コーナー半径 8 体長、幅 ±3 体長）を、コース外に出ずに1周する。結果は [../docs/phase0-results.md](../docs/phase0-results.md)。
