@@ -204,6 +204,12 @@ void AWgpGameMode::AutoStep()
 	case 201:
 	case 203:
 	case 205:
+		// The grid shot as the countdown runs (after the entry intro), once.
+		if (AutoStage == 201 && Race && AutoSub == 0 && Race->GetPhase() == EWgpRacePhase::Countdown && !Race->IsIntro() && Race->GetCountdown() < 2.6)
+		{
+			AutoShot(TEXT("watch_count"));
+			AutoSub = 1;
+		}
 		if (Race && InStage > (AutoStage == 201 ? AutoFollowAt() : 1.5))
 		{
 			const FTransform T = Race->GetWatchCameraTransform();
@@ -425,9 +431,37 @@ void AWgpGameMode::AutoStep()
 		}
 		break;
 	case 307:
-		if (InStage > 1.0)
+		// -WgpAutoSelectMany: clear what is picked (shoot it empty), then fill the grid with ten
+		// more machines (one every 0.8 s) and shoot the entry list; the race runs with them.
+		if (FParse::Param(FCommandLine::Get(), TEXT("WgpAutoSelectMany")) && AutoSub < 100)
 		{
-			AutoShot(TEXT("select_3"));
+			if (AutoSub == 0 && InStage > 1.0)
+			{
+				Menu->PressForTest(EKeys::R);
+				AutoSub = 1;
+			}
+			else if (AutoSub == 1 && InStage > 1.6)
+			{
+				AutoShot(TEXT("select_clear"));
+				AutoSub = 2;
+			}
+			else if (AutoSub >= 2 && AutoSub < 12 && InStage > 2.0 + 0.8 * (AutoSub - 2))
+			{
+				Menu->PressForTest(EKeys::Right);
+				Menu->PressForTest(EKeys::Enter);
+				++AutoSub;
+			}
+			else if (AutoSub == 12 && InStage > 11.0)
+			{
+				AutoSub = 100;
+				AutoMark = InStage;
+			}
+			break;
+		}
+		if (InStage > (AutoSub == 100 ? AutoMark + 1.0 : 1.0))
+		{
+			AutoShot(AutoSub == 100 ? TEXT("select_many") : TEXT("select_3"));
+			AutoSub = 0;
 			Next();
 		}
 		break;

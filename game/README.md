@@ -46,6 +46,7 @@
 | `-windowed` / `-ResX=<n> -ResY=<n>` | 全画面にせずウィンドウで起動する |
 | `-WgpAutoFullscreen=<秒>` | 自動テスト中、指定秒ごとに F11 を押し、1 秒後にウィンドウの状態をログ（`autotest: fullscreen`）に出して `WgpAuto_fs_<n>_{full,window}.png` を撮る |
 | `-WgpAutoTest=<run\|first>` | 自動テスト。タイトル → その機体で1人プレイ（play.py の `--dry-run` と同じ台本の運転）→ リザルト → 終了。スクショを `Saved/Screenshots/WgpAuto_{menu,race,results}.png`、結果を `Saved/Logs/WeirdGP.log`（`autotest:`）に出す。最長 600 秒。`-WgpAutoTest=menu` はレースをせず、パッド入力でタイトル → 機体選択を開いて一番下まで送り、`WgpAuto_{machines,machines_end}.png` を撮って終わる。`-WgpAutoTest=select` はストイックの機体選択（読み込み中 → 一番小さい機体 → 一番大きい機体 → 出走に入れる）から観戦までを通し、`WgpAuto_select_{loading,1,big,2,emote,3}.png` と `WgpAuto_race_*.png` を撮る。`-WgpAutoTest=watch` は NPC だけのストイックレースで観戦カメラを台本どおりに動かし（回り込み・ズーム → 自由カメラで前進・上昇）、`WgpAuto_watch_{follow,orbit,free}.png` を撮る |
+| `-WgpAutoSelectMany` | `-WgpAutoTest=select` で、選んだ機体を全部外して（`WgpAuto_select_clear.png`）から 10 台続けて選び（`WgpAuto_select_many.png`）、その顔ぶれでレースする |
 | `-WgpAutoNpc=<n>` | 自動テストの NPC 数 |
 | `-WgpPad=<nintendo\|xbox>` | パッドのボタン配置（下の「ゲームパッドのボタン」）。既定は `Config/DefaultGame.ini` の `[WeirdGP] PadLayout`（Nintendo） |
 | `-WgpAutoStraight` | 自動テストを直線コースで走らせる |
@@ -126,7 +127,8 @@ glb にノードの無い部品のうち、当たり判定の無いもの（lab 
 | 機体を選ぶ | 十字 / 左スティック 左右、L / R | ← → / A,D |
 | 学習版を切り替え | 十字 / 左スティック 上下 | ↑ ↓ / W,S |
 | 決定（ストイック: 出走に入れる・外す） | A | Enter / Space |
-| ストイック: 観戦スタート（アーケード: NPC の数） | X | Tab / N |
+| ストイック: 観戦スタート（アーケード: NPC の数、0 〜 12 − 人数） | X | Tab / N |
+| ストイック: 出走を全部外す | −（ビュー） | R / Delete |
 | コース: 楕円 → サーキット → 直線 | Y | C |
 | 戻る | B | Esc / BackSpace |
 
@@ -138,7 +140,7 @@ glb にノードの無い部品のうち、当たり判定の無いもの（lab 
 - `PadA` / `PadB` / `PadX` / `PadY` に Unreal のキー名を書くと、その文字だけ差し替える（どの配置でも効く）。今の設定は開発機のパッドに合わせた `Custom`: A = `Gamepad_FaceButton_Left`、B = `Gamepad_FaceButton_Bottom`、X = `Gamepad_FaceButton_Top`、Y = `Gamepad_LeftShoulder`（ログで実際に来たキー）
 - 肩ボタンを文字に使ったときは、その肩ボタンは機体の切り替え（◀ ▶ / L・R）には使わない
 - 画面の操作説明は Xbox 以外なら Nintendo の呼び方（L/R・ZR/ZL・＋/−）
-- 押したボタンは `Saved/Logs/WeirdGP.log` に出る。メニューでは `key: Gamepad_FaceButton_Left (= A)` のように Unreal のキー名と文字、レース中は `pad 0 (xinput): pressed Left = A` のように XInput の位置と文字。起動時の `pad layout:` 行に今の割り当てが出る。機体選択の画面右下にも最後に押したキーが数秒出る。ボタンが違うときは、これを見て `PadA`〜`PadY` を書き換える
+- 押したボタンは `Saved/Logs/WeirdGP.log` に出る。メニューでは `key: Gamepad_FaceButton_Left (= A)` のように Unreal のキー名と文字、レース中は `pad 0 (xinput): pressed Left = A` のように XInput の位置と文字。起動時の `pad layout:` 行に今の割り当てが出る。ボタンが違うときは、これを見て `PadA`〜`PadY` を書き換える
 
 ## BGM
 
@@ -156,7 +158,7 @@ WAV は取り込みにだけ使う（`Audio/.gitignore` で除外）。ログに
 
 ## スタート前の紹介と SE
 
-レースが始まると、まず**出走機の紹介**: グリッドの後ろの機体から順に、1 機 2.6 秒ずつ、カメラが機体の前を斜めから斜めへパンしながら寄る（左右交互）。左下に名前・和名・`GRID n / N` のプレートが滑り込む。最後の機体のあと 2.2 秒でカメラが上を回って**全機体の後ろ**へ移動し、そこで `READY?` → 3・2・1 → GO（カメラは少しずつ前へ寄る）。GO のあとも 1.8 秒はこの後ろからのショットのまま機体が走り出すのを見せ、そこから 1.6 秒かけて観戦カメラ（各プレイヤーのカメラ）へなめらかに移る（左下のプレートもそこで出る）。紹介中は A / Enter / Space でグリッドへの移動まで飛ばせる。`-WgpNoIntro` で紹介なし。
+レースが始まると、まず**出走機の紹介**: グリッドの後ろの機体から順に、1 機 2.6 秒ずつ、カメラが機体の前を斜めから斜めへパンしながら寄る（左右交互）。左下に名前・和名・二つ名（赤い札）のプレートが滑り込む。紹介の音（2 つ）は紹介が終わるまで重ねて鳴らし直す。最後の機体のあと 2.2 秒でカメラが上を回って**全機体の後ろ**へ移動し、スタートゲート全体が入る位置で `READY?` → 3・2・1 → GO（カメラは少しずつ前へ寄る）。GO のあと、プレイヤーがいるレースは 1.8 秒この後ろからのショットのまま機体が走り出すのを見せ、そこから 1.6 秒かけて各プレイヤーのカメラへなめらかに移る。観戦（ストイック）は GO と同時に**全機体を前から**映すショットになり、3 秒後に順位表が左の外から上の行から順に滑り込むのと同時に、カメラが**1 位の機体**へ寄る。観戦中の R / L（Z / X、トリガー）はフォーカスを順位の 1 つ下 / 1 つ上の機体へ移す。出走は最大 12 台（`WgpMaxRacers`）。グリッドは 1 列 4 台までで、それより多いと後ろの列に並ぶ。紹介中は A / Enter / Space でグリッドへの移動まで飛ばせる。`-WgpNoIntro` で紹介なし。
 
 | 音 | いつ | 元 |
 | --- | --- | --- |

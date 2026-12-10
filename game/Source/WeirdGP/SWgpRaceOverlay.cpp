@@ -402,19 +402,35 @@ void SWgpRaceOverlay::Construct(const FArguments& InArgs)
 									.Text(Txt([Followed]() { const FWgpRacer* F = Followed(); return F ? WgpDisplayName(F->Setup.Entry.Machine).Ja : FString(); }))
 								]
 							]
+							// In the entry intro: the machine's epithet, in the red tag the select screen uses.
+							+ SHorizontalBox::Slot().AutoWidth().Padding(FMargin(14.f, 0.f, 0.f, 0.f)).VAlign(VAlign_Center)
+							[
+								SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(Red).Padding(FMargin(14.f, 3.f))
+								.RenderTransformPivot(FVector2D(0.5f, 0.5f)).RenderTransform(Xf(0.f, -0.3f))
+								.Visibility_Lambda([R]() { const AWgpRace* X = R(); return X && X->IsIntro() ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
+								[
+									SNew(STextBlock).Font(Font(22)).ColorAndOpacity(White)
+									.Text(Txt([Followed]() {
+										const FWgpRacer* F = Followed();
+										if (!F)
+										{
+											return FString();
+										}
+										const FString N = WgpDisplayName(F->Setup.Entry.Machine).Nick;
+										return !N.IsEmpty() ? N : F->Setup.Entry.Kind();
+									}))
+								]
+							]
 							+ SHorizontalBox::Slot().AutoWidth().Padding(FMargin(18.f, 0.f, 0.f, 0.f)).VAlign(VAlign_Center)
 							[
 								SNew(STextBlock).Font(Font(22, 2)).ColorAndOpacity(White)
+								.Visibility_Lambda([R]() { const AWgpRace* X = R(); return X && X->IsIntro() ? EVisibility::Collapsed : EVisibility::HitTestInvisible; })
 								.Text(Txt([R, Followed]() {
 									const AWgpRace* X = R();
 									const FWgpRacer* F = Followed();
 									if (!X || !F)
 									{
 										return FString();
-									}
-									if (X->IsIntro())
-									{
-										return FString::Printf(TEXT("ENTRY  %d / %d"), X->GetIntroShotNumber(), X->GetIntroCount());
 									}
 									const double Len = FMath::Max(X->GetOval().Length, 1e-3);
 									const FString Where = F->bFinished ? FString(TEXT("FINISH")) : X->GetOval().bStraight
@@ -592,13 +608,21 @@ TSharedRef<SWidget> SWgpRaceOverlay::MakeStandings()
 {
 	const FSlateBrush* W = FCoreStyle::Get().GetBrush("WhiteBrush");
 	auto R = [this]() { return Race.Get(); };
+	// Not at the start: 3 s after GO the board slides in from off the left edge, a line at a
+	// time from the top, each fast then settling (quintic ease-out).
+	auto Slide = [R](int32 Line) {
+		const AWgpRace* X = R();
+		const double T = (X ? X->GetRaceTime() : 0.0) - 3.0 - 0.06 * Line;
+		const double E = 1.0 - FMath::Pow(1.0 - FMath::Clamp(T / 0.45, 0.0, 1.0), 5.0);
+		return Xf(-4.f, -0.25f, FVector2D(-800.0 * (1.0 - E), 0.0));
+	};
 	TSharedRef<SVerticalBox> Box = SNew(SVerticalBox)
 		.Visibility_Lambda([R]() { const AWgpRace* X = R(); return X && X->GetSetup().NumHumans == 0 && X->GetPhase() != EWgpRacePhase::Countdown && !X->IsStartShot() ? EVisibility::HitTestInvisible : EVisibility::Collapsed; });
 	// Lap (or distance) and the race clock.
 	Box->AddSlot().AutoHeight()
 	[
 		SNew(SHorizontalBox)
-		.RenderTransformPivot(FVector2D(0.f, 0.5f)).RenderTransform(Xf(-4.f, -0.25f))
+		.RenderTransformPivot(FVector2D(0.f, 0.5f)).RenderTransform_Lambda([Slide]() { return Slide(0); })
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 		[
 			SNew(SBorder).BorderImage(W).BorderBackgroundColor(Red).Padding(FMargin(16.f, 0.f))
@@ -637,8 +661,8 @@ TSharedRef<SWidget> SWgpRaceOverlay::MakeStandings()
 			]
 		]
 	];
-	// One row per place (up to 8): place number, name; the focused machine in white.
-	for (int32 Place = 1; Place <= 8; ++Place)
+	// One row per place (up to WgpMaxRacers): place number, name; the focused machine in white.
+	for (int32 Place = 1; Place <= WgpMaxRacers; ++Place)
 	{
 		auto Who = [R, Place]() -> int32 {
 			const AWgpRace* X = R();
@@ -660,10 +684,11 @@ TSharedRef<SWidget> SWgpRaceOverlay::MakeStandings()
 		[
 			SNew(SHorizontalBox)
 			.Visibility_Lambda([Who]() { return Who() != INDEX_NONE ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
-			.RenderTransformPivot(FVector2D(0.f, 0.5f)).RenderTransform(Xf(-4.f, -0.25f))
+			.RenderTransformPivot(FVector2D(0.f, 0.5f)).RenderTransform_Lambda([Slide, Place]() { return Slide(Place); })
 			+ SHorizontalBox::Slot().AutoWidth()
 			[
-				SNew(SBox).WidthOverride(36.f).HAlign(HAlign_Center)
+				SNew(SBox).HAlign(HAlign_Center)
+				.WidthOverride_Lambda([R]() { const AWgpRace* X = R(); return FOptionalSize(X && X->GetRacers().Num() >= 10 ? 56.f : 36.f); })  // room for "10"-"12"
 				[
 					SNew(STextBlock).Font(Font(28, 3)).ColorAndOpacity(Place == 1 ? FLinearColor(1.f, 0.8f, 0.1f) : Red).Text(FText::AsNumber(Place))
 				]

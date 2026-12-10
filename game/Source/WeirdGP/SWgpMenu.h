@@ -75,6 +75,10 @@ private:
 	const FWgpEntry* SelEntry(int32 Index) const;
 	int32 SelFocus() const;
 	double Now() const;
+	FString StoicNames(int32 Column) const;
+	TSharedRef<SWidget> StoicColumn(int32 Column);
+	void SelClearStoic();
+	static constexpr int32 StoicPerColumn = 4;
 	void SelConfirm();
 	void SelStartStoic();
 	/** Wait for the sim sidecar, then continue. */

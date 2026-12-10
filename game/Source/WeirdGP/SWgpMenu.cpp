@@ -18,6 +18,7 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "Styling/CoreStyle.h"
 #include "Types/NavigationMetaData.h"
+#include "Widgets/Layout/SScaleBox.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
@@ -444,7 +445,7 @@ void SWgpMenu::StartArcade()
 		R.bHuman = true;
 		R.PlayerIndex = I;
 	}
-	for (const FWgpEntry& E : WgpPickNpcs(LatestPerMachine(), Picked,FMath::Min(NumNpcs, 8 - Setup.Racers.Num())))
+	for (const FWgpEntry& E : WgpPickNpcs(LatestPerMachine(), Picked,FMath::Min(NumNpcs, WgpMaxRacers - Setup.Racers.Num())))
 	{
 		Setup.Racers.AddDefaulted_GetRef().Entry = E;
 	}
@@ -760,9 +761,14 @@ bool SWgpMenu::SelectKey(const FKey& K)
 		}
 		else
 		{
-			NumNpcs = (NumNpcs + 1) % 4;
+			NumNpcs = (NumNpcs + 1) % (WgpMaxRacers - FMath::Max(NumPlayers, 1) + 1);
 			PlaySe(false);
 		}
+	}
+	else if (bSelStoic && Any({EKeys::R, EKeys::Delete, EKeys::Gamepad_Special_Left}))
+	{
+		PlaySe(false);
+		SelClearStoic();
 	}
 	else if (Any({EKeys::Escape, EKeys::BackSpace, WgpButtons::B()}))
 	{
@@ -773,6 +779,51 @@ bool SWgpMenu::SelectKey(const FKey& K)
 		return false;
 	}
 	return true;
+}
+
+FString SWgpMenu::StoicNames(int32 Column) const
+{
+	// Column 0: entries 1-4, column 1: 5-8, column 2: 9-12, one name per line.
+	FString S;
+	for (int32 I = Column * StoicPerColumn; I < FMath::Min(StoicPicked.Num(), (Column + 1) * StoicPerColumn); ++I)
+	{
+		const FString& Run = StoicPicked[I];
+		if (const FWgpEntry* E = Entries.FindByPredicate([&Run](const FWgpEntry& X) { return X.Run == Run; }))
+		{
+			S += (S.IsEmpty() ? TEXT("") : TEXT("\n")) + WgpDisplayName(E->Machine).En;
+		}
+	}
+	return S;
+}
+
+TSharedRef<SWidget> SWgpMenu::StoicColumn(int32 Column)
+{
+	// Left-aligned names; a column only shows (with its gap) once it has a name in it.
+	return SNew(SBox).Padding(FMargin(Column > 0 ? 24.f : 0.f, 0.f, 0.f, 0.f))
+		.Visibility_Lambda([this, Column]() { return StoicPicked.Num() > Column * StoicPerColumn ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
+		[
+			SNew(STextBlock).Font(SFont(15, 2)).ColorAndOpacity(SWhite)
+			.Text(TAttribute<FText>::CreateLambda([this, Column]() { return FText::FromString(StoicNames(Column)); }))
+		];
+}
+
+void SWgpMenu::SelClearStoic()
+{
+	// Take every machine off the grid at once.
+	if (StoicPicked.Num() == 0)
+	{
+		return;
+	}
+	StoicPicked.Reset();
+	if (AWgpShowroom* Room = GameMode.IsValid() ? GameMode->GetShowroom() : nullptr)
+	{
+		for (int32 I = 0; I < SelMachines.Num(); ++I)
+		{
+			Room->SetPicked(I, false);
+		}
+	}
+	SelStamp = TEXT("CLEAR!");
+	SelStampTime = Now();
 }
 
 void SWgpMenu::SelConfirm()
@@ -794,7 +845,7 @@ void SWgpMenu::SelConfirm()
 		StoicPicked.RemoveAll([&Runs](const FString& Run) {
 			return Runs.ContainsByPredicate([&Run](const FWgpEntry& X) { return X.Run == Run; });
 		});
-		if (bOn || StoicPicked.Num() >= 4)
+		if (bOn || StoicPicked.Num() >= WgpMaxRacers)
 		{
 			Room->SetPicked(Focus, false);
 			SelStamp = bOn ? TEXT("CANCEL") : TEXT("FULL!");
@@ -987,7 +1038,7 @@ TSharedRef<SWidget> SWgpMenu::BuildSelectOverlay()
 					SNew(STextBlock).Font(SFont(22)).ColorAndOpacity(FLinearColor::Black).Text(Txt([this]() {
 						if (bSelStoic)
 						{
-							return FString(TEXT("出走させる機体を選べ（最大4台）"));
+							return FString(FString::Printf(TEXT("出走させる機体を選べ（最大%d台）"), WgpMaxRacers));
 						}
 						return Mode == EWgpMode::ArcadeMulti ? FString::Printf(TEXT("P%d の機体を選べ"), Picking + 1) : FString(TEXT("相棒を選べ"));
 					}))
@@ -1015,19 +1066,22 @@ TSharedRef<SWidget> SWgpMenu::BuildSelectOverlay()
 		// Stoic entries so far, under the index.
 		+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Top).Padding(FMargin(0.f, 190.f, 60.f, 0.f))
 		[
-			SNew(STextBlock).Font(SFont(20, 2)).ColorAndOpacity(SWhite).Justification(ETextJustify::Right)
+			// The count, then the names in three columns of up to four (1-4, 5-8, 9-12), smaller
+			// than the count, so the list stays clear of the spec card below.
+			SNew(SVerticalBox)
 			.Visibility_Lambda([this]() { return bSelStoic ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
-			.Text(Txt([this]() {
-				FString S = FString::Printf(TEXT("ENTRY  %d / 4"), StoicPicked.Num());
-				for (const FString& Run : StoicPicked)
-				{
-					if (const FWgpEntry* E = Entries.FindByPredicate([&Run](const FWgpEntry& X) { return X.Run == Run; }))
-					{
-						S += TEXT("\n") + WgpDisplayName(E->Machine).En;
-					}
-				}
-				return S;
-			}))
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right)
+			[
+				SNew(STextBlock).Font(SFont(20, 2)).ColorAndOpacity(SWhite)
+				.Text(Txt([this]() { return FString::Printf(TEXT("ENTRY  %d / %d"), StoicPicked.Num(), WgpMaxRacers); }))
+			]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right).Padding(FMargin(0.f, 4.f, 0.f, 0.f))
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth()[StoicColumn(0)]
+				+ SHorizontalBox::Slot().AutoWidth()[StoicColumn(1)]
+				+ SHorizontalBox::Slot().AutoWidth()[StoicColumn(2)]
+			]
 		]
 		// Spec card on the right, slides in from the right.
 		+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(FMargin(0.f, 0.f, 70.f, 92.f))
@@ -1138,22 +1192,20 @@ TSharedRef<SWidget> SWgpMenu::BuildSelectOverlay()
 		// Legend along the bottom.
 		+ SOverlay::Slot().HAlign(HAlign_Fill).VAlign(VAlign_Bottom)
 		[
-			SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(SBlack).Padding(FMargin(60.f, 14.f))
+			SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(SBlack).Padding(FMargin(40.f, 14.f))
 			[
+				// Shrinks to fit when the keys are wider than the screen (stoic has one more).
+				SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly).HAlign(HAlign_Left)
+				[
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot().AutoWidth()[Key(TEXT("◀ ▶"), FText::FromString(TEXT("機体")))]
 				+ SHorizontalBox::Slot().AutoWidth()[Key(TEXT("▲ ▼"), FText::FromString(TEXT("学習版")))]
 				+ SHorizontalBox::Slot().AutoWidth()[Key(TEXT("A / Enter"), Txt([this]() { return bSelStoic ? FString(TEXT("出走に入れる・外す")) : FString(TEXT("決定")); }))]
 				+ SHorizontalBox::Slot().AutoWidth()[Key(TEXT("X / Tab"), Txt([this]() { return bSelStoic ? FString(TEXT("観戦スタート")) : FString::Printf(TEXT("NPC: %d 台"), NumNpcs); }))]
+				+ SHorizontalBox::Slot().AutoWidth()[SNew(SBox).Visibility_Lambda([this]() { return bSelStoic ? EVisibility::Visible : EVisibility::Collapsed; })[Key(TEXT("− / R"), FText::FromString(TEXT("全部外す")))]]
 				+ SHorizontalBox::Slot().AutoWidth()[Key(TEXT("Y / C"), Txt([this]() { return FString(bStraight ? TEXT("コース: 直線") : bCircuit ? TEXT("コース: サーキット") : TEXT("コース: 楕円")); }))]
 				+ SHorizontalBox::Slot().AutoWidth()[Key(TEXT("B / Esc"), FText::FromString(TEXT("戻る")))]
 				+ SHorizontalBox::Slot().AutoWidth()[Key(TEXT("F11"), FText::FromString(TEXT("全画面")))]
-				+ SHorizontalBox::Slot().FillWidth(1.f).HAlign(HAlign_Right).VAlign(VAlign_Center)
-				[
-					// The last key the menu received (for checking a pad's buttons), fades out.
-					SNew(STextBlock).Font(SFont(13, 0, FLinearColor::Black, "Regular"))
-					.ColorAndOpacity_Lambda([this]() { return FSlateColor(FLinearColor(0.6f, 0.6f, 0.6f, FMath::Clamp(float(3.0 - (Now() - LastKeyTime)), 0.f, 1.f))); })
-					.Text(Txt([this]() { return FString::Printf(TEXT("入力: %s"), *LastKey); }))
 				]
 			]
 		];

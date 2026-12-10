@@ -176,6 +176,9 @@ inline TArray<FWgpEntry> WgpPickNpcs(const TArray<FWgpEntry>& Pool, const TArray
 	return Out;
 }
 
+/** Most machines in one race (stoic entries, or players + NPCs in arcade). */
+inline constexpr int32 WgpMaxRacers = 12;
+
 /** Result line for the results screen. */
 struct FWgpResult
 {

@@ -100,13 +100,15 @@ public:
 	int32 GetIntroShotNumber() const;
 	int32 GetIntroCount() const { return Racers.Num(); }
 	int32 GetGridPos(int32 Index) const;  // 1 = pole
-	/** Just after GO, while the grid shot holds (no follow plate yet). */
-	bool IsStartShot() const { return bStartShot && Phase == EWgpRacePhase::Running && RaceTime < StartHold; }
+	/** Just after GO, while the start shot holds (no follow plate yet): the grid shot for players,
+	 *  the whole field from in front for watching (WatchStartHold s, then the leader). */
+	bool IsStartShot() const { return bStartShot && Phase == EWgpRacePhase::Running && RaceTime < (Setup.NumHumans == 0 ? WatchStartHold : StartHold); }
 	double GetRaceTime() const { return RaceTime; }
 	int32 GetTotalLaps() const { return TotalLaps; }
 	int32 GetFollowIndex() const { return FollowIndex; }
 	int32 RacerForPlayer(int32 PlayerIndex) const;
 	int32 RankOf(int32 Index) const;
+	int32 RacerAtRank(int32 Rank) const;  // the racer in that place (1 = leader)
 	const FString& GetError() const { return Error; }
 	const FWgpOval& GetOval() const { return Oval; }
 	TArray<FWgpResult> MakeResults() const;
@@ -126,6 +128,7 @@ private:
 	/** Intro / grid shot pose for this moment (false once the race runs). */
 	bool IntroPose(double Alpha, FVector& OutEye, FRotator& OutRot) const;
 	void GridPose(FVector& OutEye, FVector& OutLook) const;
+	void FieldFrontPose(FVector& OutEye, FVector& OutLook) const;
 	void EndIntro(float FadeSeconds);
 	void StartMusic();
 	bool bMusicStarted = false;
@@ -155,15 +158,20 @@ private:
 	// After GO: hold the grid shot, then glide into the normal cameras.
 	static constexpr double StartHold = 1.8;
 	static constexpr double StartBlend = 1.6;
+	static constexpr double WatchStartHold = 3.0;  // watching: the field from in front, then the leader
 	bool bStartShot = false;
 	FVector StartEye = FVector::ZeroVector;
 	FRotator StartRot = FRotator::ZeroRotator;
 	TArray<int32> IntroOrder;  // racer indices, back of the grid first
-	TWeakObjectPtr<UAudioComponent> IntroSeA, IntroSeB;
+	// The two intro sounds, each started again (overlapping its tail) until every machine is shown.
+	TArray<TWeakObjectPtr<UAudioComponent>> IntroSes;
+	double IntroNextA = 0.0, IntroNextB = 0.0;
+	void PlayIntroSe(bool bB, bool bFade);
 	double RaceTime = 0.0;
 	double DoneDelay = -1.0;
 	int32 TotalLaps = 3;
 	int32 FollowIndex = 0;
+	bool bLeaderPicked = false;  // watching: the focus has gone to the leader (or the viewer chose)
 	ACameraActor* FollowCamera = nullptr;  // watching (stoic); owned via Spawned
 	double DemoTime = 0.0;                 // the title's attract run: camera clock
 	FVector2D DemoDir = FVector2D::ZeroVector;  // its machine's smoothed heading (MuJoCo)
@@ -195,6 +203,8 @@ private:
 
 	TArray<FVector2D> GridSpots;  // start positions (MuJoCo metres), for the grid marks
 	double GridDepth = 0.1;       // how far behind the line they stand
+	double GridBack = 0.0;        // how far the last grid row is behind the first
+	static constexpr int32 GridPerRow = 4;  // machines abreast on one grid row
 	UStaticMeshComponent* AddProp(UStaticMesh* Mesh, const FTransform& T, UMaterialInterface* Mat, bool bShadow = true);
 
 public:
