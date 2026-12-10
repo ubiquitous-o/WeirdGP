@@ -1345,7 +1345,7 @@ void SWgpMenu::OpenTitleFeature()
 		// Only machines whose steer run actually follows a turning heading at a good pace
 		// (lab eval_steer: mean heading error well under 45 deg, several m in 20 s).
 		static const TSet<FString> GoodSteerers = {TEXT("ph_cabinet"), TEXT("sf_ender3"), TEXT("ph_binoculars"), TEXT("ph_toolchest"),
-			TEXT("ph_vice"), TEXT("ph_microscope"), TEXT("sf_turntable")};
+			TEXT("ph_vice"), TEXT("ph_microscope"), TEXT("sf_turntable"), TEXT("ph_laptop")};
 		if (!GoodSteerers.Contains(E.Machine))
 		{
 			continue;
