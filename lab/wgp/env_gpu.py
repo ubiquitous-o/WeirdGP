@@ -81,6 +81,9 @@ def drive_cmd(cmd_xy: torch.Tensor, head: torch.Tensor) -> torch.Tensor:
 
 SPRINT_LATCH = 50  # control steps (1 s) before the sprint direction is fixed
 SPRINT_CAP = 8.0  # reward cap, x speed_max (= 4 body lengths/s): keeps blow-ups unrewarded
+# steer: the sprint line bends. After the latch the target direction turns at a random rate
+# (up to yaw_rate_max x level, new rate every 2-5 s) and sometimes jumps up to 90 deg (a
+# corner, a flick of the stick). Same reward: flat-out speed along the current direction.
 
 class GpuVecEnv:
     """Same interface as env.VecEnv, but actions in and observations out are torch
@@ -90,12 +93,13 @@ class GpuVecEnv:
                  yaw_rate_max: float = 0.8, nconmax: int = 64, njmax: int = 512,
                  device: str = "cuda:0", mode: str = "stoic", free_pose: bool = False,
                  assist: str = "root", drive: bool = False, clock: float = 0.0,
-                 sprint: bool = False):
+                 sprint: bool = False, steer: bool = False):
         wp.init()
         # sprint: one task only, straight ahead flat out. The target direction is the
         # heading once the machine has landed (SPRINT_LATCH), the command never changes and
         # the reward is the speed made good along that fixed line, with no upper limit.
-        self.sprint = sprint
+        self.steer = steer
+        self.sprint = sprint = sprint or steer
         drive = drive or sprint
         self.spec = MachineSpec(body, mode=mode, drive=drive, clock=clock)
         self.drive = drive  # [forward speed, yaw rate] commands (env.drive_cmd)
@@ -221,6 +225,7 @@ class GpuVecEnv:
         self.cmd_timer.copy_(torch.where(mask, timer, self.cmd_timer))
         if self.sprint:
             self.cmd_speed.copy_(torch.where(mask, vmax, self.cmd_speed))
+        if self.sprint and not self.steer:
             self.cmd_omega.masked_fill_(mask, 0.0)
             self.cmd_timer.masked_fill_(mask, 1 << 30)
 
@@ -362,7 +367,10 @@ class GpuVecEnv:
 
         self.prev_action.copy_(action)
         self.steps += 1
-        self.cmd_theta += self.cmd_omega * DT
+        if self.steer:  # the line only starts bending once the drop has settled
+            self.cmd_theta += self.cmd_omega * DT * (self.steps > SPRINT_LATCH).float()
+        else:
+            self.cmd_theta += self.cmd_omega * DT
         self.cmd_timer -= 1
         self._resample(self.cmd_timer <= 0)
 

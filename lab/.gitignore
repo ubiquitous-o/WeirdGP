@@ -1,5 +1,11 @@
 .venv/
-runs/
+# Trained runs: keep only the policy (the game drives it) and the checkpoint (--init
+# fine-tunes from it); logs, curves and scratch runs (_*) stay local.
+runs/**
+!runs/*/
+!runs/*/policy.npz
+!runs/*/ckpt.pt
+runs/_*/
 __pycache__/
 *.pyc
 MUJOCO_LOG.TXT

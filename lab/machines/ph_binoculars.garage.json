@@ -16,7 +16,7 @@
     {
       "name": "right",
       "collision": "part",
-      "shrink": 0.7,
+      "shrink": 1,
       "density": 1539.7,
       "massOverride": null,
       "color": 2
@@ -24,7 +24,7 @@
     {
       "name": "left",
       "collision": "part",
-      "shrink": 0.75,
+      "shrink": 1,
       "density": 1539.7,
       "massOverride": null,
       "color": 2

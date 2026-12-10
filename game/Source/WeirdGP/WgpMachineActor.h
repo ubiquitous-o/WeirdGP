@@ -6,6 +6,7 @@
 
 class FJsonValue;
 class UTexture2D;
+struct FWgpGlbAsset;
 
 /**
  * What a machine looks like. One scene component per MuJoCo body; its transform is set from
@@ -22,9 +23,13 @@ public:
 
 	/** Bodies in MuJoCo order (body 1..nbody-1); Geoms[i] = body.json geoms of body i. */
 	void Build(const TArray<FString>& BodyNames, const TArray<TArray<TSharedPtr<FJsonValue>>>& Geoms, const FString& GlbPath, FString& OutWarning);
+	/** The same with the glb already loaded (WgpGlbCache); null: collision geoms. */
+	void Build(const TArray<FString>& BodyNames, const TArray<TArray<TSharedPtr<FJsonValue>>>& Geoms, const TSharedPtr<FWgpGlbAsset>& Glb, FString& OutWarning);
 
 	/** World poses (Unreal units) per body. */
 	void SetPoses(const TArray<FTransform>& Poses);
+	/** The translucent markers for hidden parts (ballast): shown only with debug drawing. */
+	void SetMarkersVisible(bool bVisible);
 
 private:
 	/** bOnlyHidden: only the non-colliding geoms (for a body the glb has no node for). */
@@ -35,4 +40,8 @@ private:
 
 	UPROPERTY()
 	TArray<TObjectPtr<UTexture2D>> Textures;
+
+	UPROPERTY()
+	TArray<TObjectPtr<USceneComponent>> Markers;
+	bool bMarkersVisible = false;
 };

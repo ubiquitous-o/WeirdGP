@@ -20,7 +20,8 @@ def train(name: str, iters: int, n_envs: int, horizon: int, seed: int, curriculu
           run: str | None = None, backend: str = "cpu", init: str | None = None,
           mode: str = "stoic", free_pose: bool = False, assist: str = "root",
           drive: bool = False, clock: float = 0.0, episode_s: float = 12.0,
-          look_ahead: float = 2.0, sprint: bool = False) -> Path:
+          look_ahead: float = 2.0, sprint: bool = False, steer: bool = False) -> Path:
+    sprint = sprint or steer
     drive = drive or sprint
     # Discount from how far ahead (seconds) rewards still count: 1/(1-gamma) control steps.
     # The default 2 s is gamma 0.99. Rewards are scaled by (1-gamma)/0.01 so returns (and
@@ -35,7 +36,7 @@ def train(name: str, iters: int, n_envs: int, horizon: int, seed: int, curriculu
         from .env_gpu import GpuVecEnv
         env = GpuVecEnv(body, n_envs, seed=seed, mode=mode, free_pose=free_pose, assist=assist,
                         clock=clock, episode_s=episode_s,
-                        drive=drive, sprint=sprint)
+                        drive=drive, sprint=sprint, steer=steer)
         dev = env.dev
     else:
         if mode != "stoic":
@@ -148,7 +149,7 @@ def train(name: str, iters: int, n_envs: int, horizon: int, seed: int, curriculu
                     "assist_ff": mode == "arcade", "free_pose": free_pose,  # arcade.assist_acc friction feed-forward
                     "assist": assist,  # root: push the root body; swing: only parts off the floor
                     "command": "drive" if drive else "world",  # drive: env.drive_cmd
-                    "clock": clock, "look_ahead": look_ahead, "sprint": sprint}  # Hz of the rhythm in the observation (MachineSpec.clock)
+                    "clock": clock, "look_ahead": look_ahead, "sprint": sprint, "steer": steer}  # Hz of the rhythm in the observation (MachineSpec.clock)
             ac.export(str(out / "policy.npz"), meta)
             torch.save(ac.state_dict(), out / "ckpt.pt")
     env.close()
@@ -174,6 +175,9 @@ if __name__ == "__main__":
                    help="commands are forward speed + yaw rate along the machine's heading (GPU only)")
     p.add_argument("--sprint", action="store_true",
                    help="only run straight ahead flat out; reward = speed along the start heading, uncapped (GPU, implies --drive)")
+    p.add_argument("--steer", action="store_true",
+                   help="sprint along a line that bends and jumps (GPU, implies --sprint); "
+                        "fine-tune a sprint run with --init")
     p.add_argument("--clock", type=float, default=0.0, metavar="HZ",
                    help="give the policy a rhythm of this frequency (helps periodic gaits)")
     p.add_argument("--episode-s", type=float, default=12.0, help="episode length in seconds")
@@ -187,4 +191,5 @@ if __name__ == "__main__":
     a = p.parse_args()
     envs = a.envs or (8192 if a.backend == "gpu" else 2048)
     train(a.machine, a.iters, envs, a.horizon, a.seed, a.curriculum_frac, a.run, a.backend, a.init,
-          a.mode, a.free_pose, a.assist, a.drive, a.clock, a.episode_s, a.look_ahead, a.sprint)
+          a.mode, a.free_pose, a.assist, a.drive, a.clock, a.episode_s, a.look_ahead, a.sprint,
+          a.steer)

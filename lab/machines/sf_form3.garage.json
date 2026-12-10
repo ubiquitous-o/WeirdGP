@@ -2,22 +2,22 @@
   "source": {
     "asset": "sf_form3",
     "gltf": "form3.glb",
-    "scale": 0.000376
+    "scale": 0.001
   },
   "parts": [
     {
       "name": "body",
       "collision": "part",
       "shrink": 1,
-      "density": 2517.1,
+      "density": 1170.753,
       "massOverride": null,
       "color": 0
     },
     {
       "name": "case",
       "collision": "part",
-      "shrink": 0,
-      "density": 2517.1,
+      "shrink": 1,
+      "density": 1170.753,
       "massOverride": null,
       "color": 1
     }

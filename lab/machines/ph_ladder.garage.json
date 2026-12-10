@@ -8,7 +8,7 @@
     {
       "name": "steps",
       "collision": "piece",
-      "shrink": 0.75,
+      "shrink": 1,
       "density": 423.8,
       "massOverride": null,
       "color": 0
@@ -16,7 +16,7 @@
     {
       "name": "legs",
       "collision": "piece",
-      "shrink": 0.85,
+      "shrink": 1,
       "density": 423.8,
       "massOverride": null,
       "color": 1

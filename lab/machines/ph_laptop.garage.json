@@ -2,22 +2,22 @@
   "source": {
     "asset": "classic_laptop",
     "gltf": "classic_laptop_1k.gltf",
-    "scale": 1
+    "scale": 0.45
   },
   "parts": [
     {
       "name": "base",
       "collision": "part",
-      "shrink": 0.9,
-      "density": 155.0,
+      "shrink": 1,
+      "density": 1020.289,
       "massOverride": null,
       "color": 0
     },
     {
       "name": "screen",
       "collision": "part",
-      "shrink": 0.85,
-      "density": 195.2,
+      "shrink": 1,
+      "density": 1284.906,
       "massOverride": null,
       "color": 1
     }

@@ -8,8 +8,8 @@
     {
       "name": "body",
       "collision": "part",
-      "shrink": 0.75,
-      "density": 2263.0,
+      "shrink": 1,
+      "density": 2263,
       "massOverride": null,
       "color": 0
     },
