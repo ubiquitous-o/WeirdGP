@@ -217,12 +217,13 @@ export class Race {
 
   checkDone() {
     if (this.doneDelay >= 0) return;
-    let all = true, leader = -1;
+    let leader = -1;
     for (const r of this.racers) {
-      all = all && r.finished;
       if (r.finished && (leader < 0 || r.finishTime < leader)) leader = r.finishTime;
     }
-    if (all || (leader >= 0 && this.raceTime - leader > 45)) this.doneDelay = 2.5; // let the finish sink in
+    // The race ends 5 s after the first machine is home, whoever is still out (they are placed
+    // by how far they got).
+    if (leader >= 0) this.doneDelay = Math.max(5 - (this.raceTime - leader), 0.01);
   }
 
   _better(a, b) {

@@ -142,21 +142,26 @@ export function buildTrack(race, loader) {
   const grassMat = std(new THREE.Color(1.5, 1.5, 1.5), 0.95, grassTex);
   const grass = new Quads();
   grass.flat([-ex, -ey], [ex, -ey], [ex, ey], [-ex, ey], 0, 6 * bl);
+  // The layers on the ground lie a millimetre or two apart, less than the depth buffer can
+  // tell apart a few metres off: without help they swap places from frame to frame as the
+  // camera moves (the lines and kerbs flicker). Each is pulled towards the camera in depth by
+  // its place in the stack instead.
+  const layer = (m, k) => { m.material.polygonOffset = true; m.material.polygonOffsetFactor = -k; m.material.polygonOffsetUnits = -8 * k; return m; };
   group.add(grass.mesh(grassMat));
   // Asphalt: the stones shrink for a field of small machines (the narrowest road).
   const tile = 1.2 * Math.min(1, Math.max(0.22, W / 5)) * 0.5; // the web tile holds about half the desktop's stones
   const road = new Quads();
   full(road, -W, W, z0, tile);
-  group.add(road.mesh(new THREE.MeshStandardMaterial({ map: asphaltTex, bumpMap: asphaltBump, bumpScale: 1.2, roughness: 0.86, color: new THREE.Color(1.6, 1.6, 1.6) })));
+  group.add(layer(road.mesh(new THREE.MeshStandardMaterial({ map: asphaltTex, bumpMap: asphaltBump, bumpScale: 1.2, roughness: 0.86, color: new THREE.Color(1.6, 1.6, 1.6) })), 1));
   const verge = new Quads();
   full(verge, W + kerbW, innerEdge, z0, 6 * bl);
   full(verge, -W - wallGap, -W - kerbW, z0, 6 * bl);
-  group.add(verge.mesh(grassMat));
+  group.add(layer(verge.mesh(grassMat.clone()), 1));
   // White edge lines.
   const lines = new Quads();
   full(lines, W - lineW, W, z0 * 2);
   full(lines, -W, -W + lineW, z0 * 2);
-  group.add(lines.mesh(std(new THREE.Color(0.62, 0.62, 0.62), 0.7))); // white paint under floodlights: kept below the bloom threshold
+  group.add(layer(lines.mesh(std(new THREE.Color(0.62, 0.62, 0.62), 0.7)), 2)); // white paint under floodlights: kept below the bloom threshold
   // Kerbs: red and white blocks just outside the lines, through every corner.
   const red = new Quads(), white = new Quads();
   const blockL = Math.max(kerbW * 2.5, 1e-3);
@@ -173,7 +178,7 @@ export function buildTrack(race, loader) {
     kerb(ribbonFrom, Math.min(ribbonFrom + kerbLen, L));
     kerb(Math.max(L - kerbLen, 0), ribbonTo);
   } else for (const k of c.corners()) kerb(k.from, k.to);
-  group.add(red.mesh(std(new THREE.Color(0.75, 0.05, 0.04), 0.6)), white.mesh(std(new THREE.Color(0.62, 0.62, 0.62), 0.6)));
+  group.add(layer(red.mesh(std(new THREE.Color(0.75, 0.05, 0.04), 0.6)), 2), layer(white.mesh(std(new THREE.Color(0.62, 0.62, 0.62), 0.6)), 2));
   // Chequered start line (and goal on the straight), and a white bar in front of each grid slot.
   const cellSize = 2 * W / 12;
   const chk = new Quads();
@@ -184,7 +189,7 @@ export function buildTrack(race, loader) {
   };
   across(0, 2 * cellSize);
   if (c.straight) across(L, L + 2 * cellSize);
-  group.add(chk.mesh(std(new THREE.Color(0.62, 0.62, 0.62), 0.7, checkerTex)));
+  group.add(layer(chk.mesh(std(new THREE.Color(0.62, 0.62, 0.62), 0.7, checkerTex)), 3));
   const marks = new Quads();
   const tg = c.tangent(0), nn = [-tg[1], tg[0]];
   const half = Math.min(0.8 * W / Math.min(Math.max(race.gridSpots.length, 1), GRID_PER_ROW), 0.45 * W);
@@ -192,7 +197,7 @@ export function buildTrack(race, loader) {
     const f = add(p, tg, race.gridDepth * 0.9), f2 = add(f, tg, lineW * 1.5);
     marks.flat(add(f, nn, -half), add(f2, nn, -half), add(f2, nn, half), add(f, nn, half), z0 * 6);
   }
-  group.add(marks.mesh(std(new THREE.Color(0.9, 0.9, 0.9), 0.7)));
+  group.add(layer(marks.mesh(std(new THREE.Color(0.9, 0.9, 0.9), 0.7)), 4));
   // Barriers: low walls with red / white stripes, both sides, standing back from the track.
   const walls = new Quads();
   const stripeL = Math.max(wallH * 3, 1e-3);

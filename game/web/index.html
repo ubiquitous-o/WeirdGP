@@ -46,6 +46,11 @@
   #menu .it .ja { font: italic calc(22 * var(--u)) Mplus; color: #d8d8de; white-space: nowrap; }
   #menu .it.off .en, #menu .it.off .ja { color: #55555c; }
   #menu .it.on .en { color: #fff; }
+  /* chosen: the bar turns red and the item punches in */
+  #menu .it.decide { animation: decide .42s cubic-bezier(.2,.8,.3,1); transform-origin: left center; }
+  #menu .it.decide::before { background: var(--red) !important; }
+  #menu .it.decide .ja { background: #000 !important; color: #fff !important; }
+  @keyframes decide { 0% { transform: scale(1.22); filter: brightness(2.6); } 35% { transform: scale(0.97); filter: brightness(1.2); } 100% { transform: scale(1); filter: none; } }
   #menu .it.on::before { content: ''; position: absolute; left: calc(-46 * var(--u)); right: calc(-30 * var(--u)); top: calc(4 * var(--u)); bottom: calc(4 * var(--u)); background: #000; transform: skewX(-12deg); z-index: -1; box-shadow: calc(-10 * var(--u)) 0 0 var(--red); }
   #menu .it.on .ja { background: #fff; color: #000; padding: 0 calc(10 * var(--u)); transform: skewX(-12deg); }
   #sound { position: absolute; left: calc(214 * var(--u)); top: calc(560 * var(--u)); transform: rotate(-4.2deg) skewX(-12deg); background: #000; border-left: calc(8 * var(--u)) solid var(--red); padding: calc(6 * var(--u)) calc(18 * var(--u)); }

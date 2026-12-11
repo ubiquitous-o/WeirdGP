@@ -174,7 +174,7 @@ export function buildScenery(race, dims, loader) {
   const beamMat = new THREE.ShaderMaterial({
     uniforms: { color: { value: new THREE.Color(1, 0.92, 0.8) }, strength: { value: 0.3 } },
     vertexShader: 'varying vec3 vN; varying vec3 vV; varying float vY; void main() { vec4 mv = modelViewMatrix * instanceMatrix * vec4(position, 1.0); vN = normalMatrix * mat3(instanceMatrix) * (normal * vec3(4.0, 1.0, 4.0)); /* the instance is squeezed to half width: its inverse for the normal */ vV = -mv.xyz; vY = -position.y; gl_Position = projectionMatrix * mv; }',
-    fragmentShader: 'uniform vec3 color; uniform float strength; varying vec3 vN; varying vec3 vV; varying float vY; void main() { float f = abs(dot(normalize(vN), normalize(vV))); float a = f * f * f * pow(1.0 - vY, 1.6) * smoothstep(0.0, 0.06, vY) * strength; gl_FragColor = vec4(color * a, 1.0); }',
+    fragmentShader: 'uniform vec3 color; uniform float strength; varying vec3 vN; varying vec3 vV; varying float vY; void main() { float f = abs(dot(normalize(vN + vec3(0.0, 1e-5, 0.0)), normalize(vV))); float a = f * f * f * pow(clamp(1.0 - vY, 0.0, 1.0), 1.6) * smoothstep(0.0, 0.06, vY) * strength; /* clamped: with multisampling vY is extrapolated past 1 at the edges, and pow of a negative is not a number, which the bloom then spreads over the whole frame */ gl_FragColor = vec4(color * a, 1.0); }',
     transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false,
   });
   const beams = new THREE.InstancedMesh(beamGeom, beamMat, towers);
@@ -195,7 +195,9 @@ export function buildScenery(race, dims, loader) {
     const s0 = ribbonFrom + i * (ribbonTo - ribbonFrom) / segs, s1 = ribbonFrom + (i + 1) * (ribbonTo - ribbonFrom) / segs, h = 0.03 * W, z = wallH * 1.002;
     led.flat(add(c.point(s0), nrm(s0), off - h), add(c.point(s1), nrm(s1), off - h), add(c.point(s1), nrm(s1), off + h), add(c.point(s0), nrm(s0), off + h), z);
   }
-  group.add(led.mesh(glow(1, 0.05, 0.08, 3), { shadow: false }));
+  const ledMesh = led.mesh(glow(1, 0.05, 0.08, 3), { shadow: false });
+  Object.assign(ledMesh.material, { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -16 }); // a hair above the wall's top: see track.js, layer()
+  group.add(ledMesh);
 
   // Light pools on the ground under the towers: one additive sheet over the road and verge,
   // painted with a soft spot per tower (what the desktop's hundred spotlights add up to).

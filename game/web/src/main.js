@@ -59,7 +59,9 @@ const env = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 
 const stage = new THREE.Scene(), raceScene = new THREE.Scene();
 for (const s of [stage, raceScene]) { s.environment = env; }
 stage.environmentIntensity = 0.3; raceScene.environmentIntensity = 0.4;
-const composer = new EffectComposer(renderer);
+// The composer draws the scene into its own target, where the canvas's antialiasing does not
+// reach: without samples of its own every edge crawls as the camera moves.
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
 const renderPass = new RenderPass(stage, camera);
 const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.35, 0.6, 2.0); // only what glows: lit white paint stays under the threshold
 // The lens, in one pass over the bloomed frame (the desktop's post process): colour fringing
@@ -234,10 +236,21 @@ stage.add(stageSpot, stageSpot.target, stageBack, new THREE.HemisphereLight(0xff
   const haloTex = (() => {
     const cv = document.createElement('canvas'); cv.width = cv.height = 128;
     const g = cv.getContext('2d'), r = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-    r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.5, 'rgba(255,255,255,0.75)'); r.addColorStop(0.68, 'rgba(255,255,255,0.3)'); r.addColorStop(1, 'rgba(255,255,255,0)');
+    r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.5, 'rgba(255,255,255,1)'); r.addColorStop(0.62, 'rgba(255,255,255,0.4)'); r.addColorStop(0.8, 'rgba(255,255,255,0.12)'); r.addColorStop(1, 'rgba(255,255,255,0)');
     g.fillStyle = r; g.fillRect(0, 0, 128, 128);
     return new THREE.CanvasTexture(cv);
   })();
+  // The rim's light in the air round it (the desktop's bloom): a sleeve of glow standing on the
+  // rim, bright at the floor and gone a little way up. Seen through it, the pedestal's side
+  // picks the colour up as the glossy one there does.
+  const riseTex = (() => {
+    const cv = document.createElement('canvas'); cv.width = 4; cv.height = 64;
+    const g = cv.getContext('2d'), r = g.createLinearGradient(0, 64, 0, 0);
+    r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.25, 'rgba(255,255,255,0.4)'); r.addColorStop(0.6, 'rgba(255,255,255,0.1)'); r.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = r; g.fillRect(0, 0, 4, 64);
+    return new THREE.CanvasTexture(cv);
+  })();
+  const sleeve = new THREE.CylinderGeometry(1, 1, 1, 48, 1, true); sleeve.translate(0, 0.5, 0);
   for (const e of index) {
     // Until its model is in, its size is guessed from its length; loadSlot() measures it at rest.
     const s = { e, rxy: Math.max(0.55 * e.body_length, 0.02), height: Math.max(0.6 * e.body_length, 0.01), spin: 0, state: 0, shownAt: -1, theta: 0 };
@@ -247,12 +260,14 @@ stage.add(stageSpot, stageSpot.target, stageBack, new THREE.HemisphereLight(0xff
     s.rim = new THREE.Mesh(unit, s.rimMat);
     s.haloMat = new THREE.MeshBasicMaterial({ map: haloTex, color: 0x000000, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
     s.halo = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), s.haloMat); // the rim's light on the glossy floor
-    s.halo.rotation.x = -Math.PI / 2; s.halo.position.y = 0.003;
+    s.halo.rotation.x = -Math.PI / 2; s.halo.position.y = 0.033; // just over the rim's top: it brightens the rim as well
+    s.riseMat = new THREE.MeshBasicMaterial({ map: riseTex, color: 0x000000, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+    s.rise = new THREE.Mesh(sleeve, s.riseMat); s.rise.renderOrder = 3;
     s.ped = new THREE.Mesh(unit, pedMat);
     s.ped.receiveShadow = true;
     s.table = new THREE.Group();
     s.zup = new THREE.Group(); s.zup.quaternion.copy(Z_UP); s.table.add(s.zup);
-    s.group.add(s.halo, s.rim, s.ped, s.table);
+    s.group.add(s.halo, s.rim, s.ped, s.table, s.rise);
     stage.add(s.group);
     slots.push(s);
   }
@@ -260,7 +275,8 @@ stage.add(stageSpot, stageSpot.target, stageBack, new THREE.HemisphereLight(0xff
 function sizeSlot(s) { // pedestal (sized to its machine) and its glowing rim
   const top = pedTop(s.pedR);
   s.rim.scale.set(1.15 * s.pedR, 0.03, 1.15 * s.pedR); s.rim.position.y = 0.015;
-  s.halo.scale.setScalar(1.55 * s.pedR);
+  s.halo.scale.setScalar(2.3 * s.pedR); // the texture is full out to half its width: the rim's 1.15
+  s.rise.scale.set(1.16 * s.pedR, 0.5 * s.pedR, 1.16 * s.pedR);
   s.ped.scale.set(s.pedR, top, s.pedR); s.ped.position.y = top / 2;
   s.table.position.y = top;
 }
@@ -339,9 +355,36 @@ async function loadSlot(s) { // the machine at rest on its pedestal, measured as
     s.zup.add(node);
   }
   m.dispose();
+  s.def = def; s.parts = parts; s.pivot = [px, py];
   s.table.scale.setScalar(0.01);
   s.shownAt = performance.now() / 1000; // grows in
   s.state = 2;
+}
+// Entered: the machine flexes its joints on its pedestal for a moment (the desktop's Emote()),
+// stepped here by a simulation of its own that lasts as long as the dance and its settling.
+const EMOTE_S = 1.8, STEP_S = 0.02;
+function emote(s) {
+  if (s.state !== 2 || !s.def) return;
+  endEmote(s);
+  const m = new Machine(mujoco, s.def);
+  m.place(0, 0, 0);
+  for (let i = 0; i < 75; i++) m.scriptedStep(null);
+  s.em = { m, t: 0, acc: 0 };
+}
+function endEmote(s) { if (s.em) { s.em.m.dispose(); s.em = null; } }
+function emoteFrame(dt) {
+  for (const s of slots) {
+    const E = s.em;
+    if (!E) continue;
+    E.acc = Math.min(E.acc + dt, 0.1);
+    while (E.acc >= STEP_S) { E.acc -= STEP_S; E.m.scriptedStep(E.t < EMOTE_S ? E.t : null); E.t += STEP_S; }
+    const xp = E.m.data.xpos, xq = E.m.data.xquat;
+    for (const [b, node] of s.parts) {
+      node.position.set(xp[3 * b] - s.pivot[0], xp[3 * b + 1] - s.pivot[1], xp[3 * b + 2]);
+      node.quaternion.set(xq[4 * b + 1], xq[4 * b + 2], xq[4 * b + 3], xq[4 * b]);
+    }
+    if (E.t > EMOTE_S + 1.0) endEmote(s); // back at rest
+  }
 }
 let focus = 0, course = 'circuit', featured = 0;
 const picked = []; // machine names in the order they were entered
@@ -371,10 +414,11 @@ function stageFrame(dt, title) {
     else s.spin = (s.spin - 360 * Math.round(s.spin / 360)) * Math.exp(-3 * dt); // the others ease back the short way
     s.table.rotation.y = -(-rel / RAD + 35 + s.spin) * RAD;
     const on = picked.includes(s.e.machine), pulse = s.state === 2 ? 1 : 0.5 + 0.5 * Math.sin(now * 6 + k);
-    const col = on ? SHOW_RED : k === fi ? [1, 1, 1] : [0.25, 0.25, 0.25], str = (on ? 1.3 : k === fi ? 1.8 : 0.4) * pulse; // (picked: 10 on the desktop; here that tone-maps to white, not red) // (focus: 3 on the desktop; here kept under the bloom threshold, which spreads wider)
+    const col = on ? SHOW_RED : k === fi ? [1, 1, 1] : [0.25, 0.25, 0.25], str = (on ? 1.6 : k === fi ? 1.8 : 0.4) * pulse; // (picked: 10 on the desktop; here that tone-maps to white, not red) // (focus: 3 on the desktop; here kept under the bloom threshold, which spreads wider)
     s.rimMat.color.setRGB(col[0] * str, col[1] * str, col[2] * str);
-    const hs = (on ? 9 : Math.min(str, 4)) * 0.03; // the glow on the floor: capped, or a picked rim's (x10) burns out to white
+    const hs = (on ? 1.0 : k === fi ? 0.3 : 0.02) * pulse; // the glow on and round the rim
     s.haloMat.color.setRGB(col[0] * hs, col[1] * hs, col[2] * hs);
+    s.riseMat.color.setRGB(col[0] * hs * 0.7, col[1] * hs * 0.7, col[2] * hs * 0.7);
     if (s.shownAt >= 0) {
       const t = (now - s.shownAt) / POP_S;
       s.table.scale.setScalar(t >= 1 ? 1 : Math.max(0.01, easeOutBack(t)));
@@ -391,18 +435,21 @@ function stageFrame(dt, title) {
   C.dist = Math.exp(Math.log(C.dist) + (Math.log(want.dist) - Math.log(C.dist)) * k);
   C.elev += (want.elev - C.elev) * k;
   C.init = true;
-  const e = (C.elev + 1.5 * Math.sin(C.clock * 0.5)) * RAD, az = (-8 + 3 * Math.sin(C.clock * 0.35)) * RAD;
+  // it pushes in on a machine doing its dance (just entered)
+  C.push = (C.push || 0) + ((F.em && F.em.t < EMOTE_S ? 1 : 0) - (C.push || 0)) * (1 - Math.exp(-4 * dt));
+  const dist = C.dist * (1 - 0.18 * C.push);
+  const e = (C.elev - 4 * C.push + 1.5 * Math.sin(C.clock * 0.5)) * RAD, az = (-8 + 3 * Math.sin(C.clock * 0.35)) * RAD;
   sv.out.set(C.target.x, 0, C.target.z).normalize();
   const side = [-sv.out.z, sv.out.x]; // (x, z)
-  sv.from.set(C.target.x + (sv.out.x * Math.cos(az) + side[0] * Math.sin(az)) * C.dist * Math.cos(e), C.target.y + C.dist * Math.sin(e), C.target.z + (sv.out.z * Math.cos(az) + side[1] * Math.sin(az)) * C.dist * Math.cos(e));
+  sv.from.set(C.target.x + (sv.out.x * Math.cos(az) + side[0] * Math.sin(az)) * dist * Math.cos(e), C.target.y + dist * Math.sin(e), C.target.z + (sv.out.z * Math.cos(az) + side[1] * Math.sin(az)) * dist * Math.cos(e));
   // aimed off the machine, so it sits left of the spec card and above the name plate
   const sx = title ? 0.72 : 0.45, sy = title ? 0.45 : 0.40;
   sv.f.subVectors(C.target, sv.from).normalize();
   sv.right.crossVectors(sv.f, camera.up).normalize(); sv.up.crossVectors(sv.right, sv.f);
-  const halfW = C.dist * Math.tan(SHOW_FOV / 2 * RAD), halfV = halfW / aspect;
+  const halfW = dist * Math.tan(SHOW_FOV / 2 * RAD), halfV = halfW / aspect;
   sv.aim.copy(C.target).addScaledVector(sv.right, (0.5 - sx) * 2 * halfW).addScaledVector(sv.up, -(0.5 - sy) * 2 * halfV);
   camera.position.copy(sv.from); camera.lookAt(sv.aim);
-  camera.near = Math.max(0.01, 0.02 * C.dist); camera.far = 600;
+  camera.near = Math.max(0.01, 0.02 * dist); camera.far = 600;
   setFovH(SHOW_FOV);
   // the spot from above, a little in front; the red light behind: sized with the framing
   const spotH = Math.max(1.2, 1.1 * C.dist), spotD = Math.hypot(0.25 * spotH, spotH);
@@ -453,19 +500,32 @@ async function startDemo(e) {
   const R = new Race(mujoco, [def], 'circuit', { demo: true }), c = R.course, W = c.halfWidth;
   const P = (xy, z = 0) => new THREE.Vector3(xy[0], z, -xy[1]);
   const red = [0.86, 0.02, 0.04];
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(2 * (c.extent()[0] + 30 * W), 2 * (c.extent()[1] + 30 * W)), new THREE.MeshStandardMaterial({ color: new THREE.Color(0.006, 0.006, 0.007), roughness: 1, envMapIntensity: 0 }));
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(2 * (c.extent()[0] + 30 * W), 2 * (c.extent()[1] + 30 * W)), new THREE.MeshStandardMaterial({ color: new THREE.Color(0.006, 0.006, 0.007), roughness: 0.5, envMapIntensity: 0 })); // glossy (0.12 on the desktop, which here burns the spot's reflection out)
   floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true;
   // red dashes of light either side of the line the machine runs
+  const gpos = [], guv = [], gidx = [], gw = 0.45 * W;
   const pos = [], idx = [], dash = 0.6 * W, gap = 0.4 * W, half = 0.03 * W, z = 0.002 * W;
   for (let s = 0; s < c.length; s += dash + gap) for (const side of [-1, 1]) for (let i = 0; i < 3; i++) {
     const a = s + dash * i / 3, b = s + dash * (i + 1) / 3, ta = c.tangent(a), tb = c.tangent(b), na = [-ta[1], ta[0]], nb = [-tb[1], tb[0]];
     const ca = c.point(a), cb = c.point(b), k = side * 1.3 * W, base = pos.length / 3;
     for (const [q0, n, o] of [[ca, na, k - half], [cb, nb, k - half], [cb, nb, k + half], [ca, na, k + half]]) pos.push(q0[0] + n[0] * o, z, -(q0[1] + n[1] * o));
     idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    // and their glow on the floor (the desktop's bloom): a soft band under each run of dashes
+    const gb = gpos.length / 3, ua = a / (dash + gap), ub = b / (dash + gap);
+    for (const [q0, n, o, u, v] of [[ca, na, k - gw, ua, -1], [cb, nb, k - gw, ub, -1], [cb, nb, k + gw, ub, 1], [ca, na, k + gw, ua, 1]]) { gpos.push(q0[0] + n[0] * o, 0.5 * z, -(q0[1] + n[1] * o)); guv.push(u, v); }
+    gidx.push(gb, gb + 1, gb + 2, gb, gb + 2, gb + 3);
   }
+  const gg = new THREE.BufferGeometry();
+  gg.setAttribute('position', new THREE.Float32BufferAttribute(gpos, 3)); gg.setAttribute('uv', new THREE.Float32BufferAttribute(guv, 2)); gg.setIndex(gidx);
+  const dashGlow = new THREE.Mesh(gg, new THREE.ShaderMaterial({
+    uniforms: { color: { value: new THREE.Color(red[0] * 0.55, red[1] * 0.55, red[2] * 0.55) } },
+    vertexShader: 'varying vec2 vUv; varying float vD; void main() { vUv = uv; vec4 mv = modelViewMatrix * vec4(position, 1.0); vD = -mv.z; gl_Position = projectionMatrix * mv; }',
+    fragmentShader: 'uniform vec3 color; varying vec2 vUv; varying float vD; void main() { float v = vUv.y; float a = exp(-v * v * 40.0) + 0.4 * exp(-v * v * 5.0); a *= 1.0 - smoothstep(0.75, 1.0, abs(v)); gl_FragColor = vec4(color * a * exp(-vD * ' + (0.03 / (W / 1.2)).toFixed(5) + '), 1.0); }',
+    transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -8,
+  }));
   const dg = new THREE.BufferGeometry();
   dg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); dg.setIndex(idx);
-  const dashes = new THREE.Mesh(dg, new THREE.MeshBasicMaterial({ color: new THREE.Color(red[0] * 1.3, red[1] * 1.3, red[2] * 1.3), side: THREE.DoubleSide }));
+  const dashes = new THREE.Mesh(dg, new THREE.MeshBasicMaterial({ color: new THREE.Color(red[0] * 1.3, red[1] * 1.3, red[2] * 1.3), side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -16 }));
   // black and red slanted slabs standing about, clear of the machine's way
   let seed = 7;
   const rnd = (lo, hi) => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return lo + (hi - lo) * seed / 4294967296; };
@@ -486,8 +546,27 @@ async function startDemo(e) {
   spot.castShadow = true; spot.shadow.mapSize.set(1024, 1024); spot.shadow.bias = -0.0005;
   const back = new THREE.PointLight(new THREE.Color(...red), 1, 0, 2);
   demoScene.fog = new THREE.FogExp2(new THREE.Color(0.02, 0.004, 0.006), 0.03 / (W / 1.2));
-  demoScene.add(floor, dashes, slabs, world, spot, spot.target, back, new THREE.HemisphereLight(0xffffff, 0x200408, 0.06));
-  demo = { race: R, parts: [parts], spot, back, time: 0, pos: null, rawPrev: null, vel: [0, 0, 0], dir: null };
+  // The haze the lights catch (volumetric fog on the desktop): the spot's cone of light from
+  // above, and a red glow hanging behind the machine.
+  const coneG = new THREE.CylinderGeometry(0, 1, 1, 40, 1, true); coneG.translate(0, -0.5, 0); coneG.rotateX(-Math.PI / 2); // apex at the origin, opening along +z (lookAt)
+  const cone = new THREE.Mesh(coneG, new THREE.ShaderMaterial({
+    uniforms: { color: { value: new THREE.Color(1, 0.95, 0.88).multiplyScalar(0.022) } },
+    vertexShader: 'varying vec3 vN; varying vec3 vV; varying float vT; void main() { vT = position.z; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalMatrix * normal; vV = -mv.xyz; gl_Position = projectionMatrix * mv; }',
+    fragmentShader: 'uniform vec3 color; varying vec3 vN; varying vec3 vV; varying float vT; void main() { float f = abs(dot(normalize(vN + vec3(0.0, 1e-5, 0.0)), normalize(vV))); float t = clamp(vT, 0.0, 1.0); gl_FragColor = vec4(color * f * f * smoothstep(0.0, 0.15, t) * (1.0 - smoothstep(0.7, 1.0, t)), 1.0); }',
+    transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+  }));
+  cone.renderOrder = 4;
+  const hazeTex = (() => {
+    const cv = document.createElement('canvas'); cv.width = cv.height = 128;
+    const g = cv.getContext('2d'), r = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.35, 'rgba(255,255,255,0.45)'); r.addColorStop(0.7, 'rgba(255,255,255,0.1)'); r.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = r; g.fillRect(0, 0, 128, 128);
+    return new THREE.CanvasTexture(cv);
+  })();
+  const haze = new THREE.Sprite(new THREE.SpriteMaterial({ map: hazeTex, color: new THREE.Color(red[0] * 0.1, red[1] * 0.1, red[2] * 0.1), blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+  haze.renderOrder = 3;
+  demoScene.add(floor, dashGlow, dashes, slabs, world, spot, spot.target, back, cone, haze, new THREE.HemisphereLight(0xffffff, 0x200408, 0.06));
+  demo = { race: R, parts: [parts], spot, back, cone, haze, time: 0, pos: null, rawPrev: null, vel: [0, 0, 0], dir: null };
 }
 function demoFrame(dt) {
   const D = demo, R = D.race, r = R.racers[0];
@@ -525,8 +604,9 @@ function demoFrame(dt) {
   const sd = Math.hypot(0.3 * dist, 1.1 * dist);
   D.spot.position.copy(T3(sp)); D.spot.target.position.copy(T3(D.pos)); D.spot.intensity = 2.2 * sd * sd; D.spot.distance = 2.5 * sd;
   D.spot.shadow.camera.near = 0.2 * sd; D.spot.shadow.camera.far = 2.5 * sd;
+  D.cone.position.copy(D.spot.position); D.cone.lookAt(D.spot.target.position); D.cone.scale.set(Math.tan(24 * RAD) * sd, Math.tan(24 * RAD) * sd, 1.02 * sd);
   const bd = 0.6 * dist;
-  D.back.position.copy(T3([D.pos[0] - D.dir[0] * bd, D.pos[1] - D.dir[1] * bd, D.pos[2] + 0.35 * dist])); D.back.intensity = 3.2 * bd * bd; D.back.distance = 3.5 * bd;
+  D.back.position.copy(T3([D.pos[0] - D.dir[0] * bd, D.pos[1] - D.dir[1] * bd, D.pos[2] + 0.35 * dist])); D.back.intensity = 3.2 * bd * bd; D.back.distance = 3.5 * bd; D.haze.position.copy(D.back.position); D.haze.scale.setScalar(2.0 * dist);
 }
 
 // -- title --------------------------------------------------------------------------------
@@ -547,10 +627,12 @@ function demoFrame(dt) {
 }
 function showTitle() {
   show('title');
+  picked.length = 0; slots.forEach(endEmote); // every visit to the title starts a new entry list
+  q('#menu .it').classList.remove('decide'); deciding = false;
   playBgm('menu');
   renderPass.scene = stage;
   // a machine that steers well shows off on the title
-  const good = ['ph_cabinet', 'sf_ender3', 'ph_binoculars', 'ph_toolchest', 'ph_vice', 'ph_microscope', 'sf_turntable', 'ph_laptop'];
+  const good = ['ph_cabinet', 'sf_ender3', 'ph_binoculars', 'ph_toolchest', 'ph_vice', 'ph_laptop']; // (the microscope and the turntable fall over and tumble here)
   const pool = index.map((e, i) => (good.includes(e.machine) ? i : -1)).filter((i) => i >= 0);
   featured = pool.length ? pool[Math.floor(Math.random() * pool.length)] : 0;
   const e = index[featured];
@@ -560,8 +642,14 @@ function showTitle() {
   loadAround(featured);
   startDemo(e).catch((x) => { err.textContent = `${e.machine}: ${x}`; }); // until it is ready the showroom stands in
 }
+let deciding = false;
 function titleFrame() {
-  if (pressed('Space')) { playSe('confirm'); endDemo(); focus = featured; stageCam.init = false; showSelect(); }
+  if (pressed('Space') && !deciding) { // START flashes as chosen, then the entry select
+    deciding = true;
+    playSe('confirm');
+    q('#menu .it').classList.add('decide');
+    setTimeout(() => { if (deciding && screen === 'title') { deciding = false; endDemo(); focus = featured; stageCam.init = false; showSelect(); } }, 420);
+  }
 }
 
 // -- entry select -------------------------------------------------------------------------
@@ -620,7 +708,7 @@ function selectFrame() {
     const name = index[focus].machine, at = picked.indexOf(name);
     if (at >= 0) { picked.splice(at, 1); stamp('CANCEL'); playSe('cursor'); }
     else if (picked.length >= MAX_RACERS) { stamp('FULL!'); playSe('cursor'); }
-    else { picked.push(name); stamp('ENTRY!'); playSe('confirm'); }
+    else { picked.push(name); stamp('ENTRY!'); playSe('confirm'); emote(slots[focus]); }
     refreshSelect();
   }
   if (pressed('KeyR') || pressed('Minus')) { picked.length = 0; stamp('CLEAR!'); playSe('cursor'); refreshSelect(); }
@@ -658,7 +746,7 @@ async function startRace(names) {
   // the floodlights' pools on the ground, between them dimmer and cooler
   const { texture, mx, my } = scenery.pools, { ex, ey } = track.dims;
   texture.repeat.set(ex / mx, ey / my); texture.offset.set(0.5 - ex / (2 * mx), 0.5 - ey / (2 * my));
-  const pools = new THREE.Mesh(new THREE.PlaneGeometry(2 * ex, 2 * ey), new THREE.MeshBasicMaterial({ map: texture, blending: THREE.MultiplyBlending, premultipliedAlpha: true, depthWrite: false, toneMapped: false, fog: false }));
+  const pools = new THREE.Mesh(new THREE.PlaneGeometry(2 * ex, 2 * ey), new THREE.MeshBasicMaterial({ map: texture, blending: THREE.MultiplyBlending, premultipliedAlpha: true, depthWrite: false, toneMapped: false, fog: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -48 }));
   pools.rotation.x = -Math.PI / 2; pools.position.y = track.dims.z0 * 8; pools.renderOrder = 2;
   raceScene.add(track.group, scenery.group, raceLights.group, raceWorld, pools);
   // minimap: the course outline, fitted to its panel
@@ -843,7 +931,7 @@ function resultsFrame(dt) {
 // render calls as the CPU sees them) and what is drawn, top centre.
 const perf = new URLSearchParams(location.search).has('fps') ? { el: document.createElement('div'), n: 0, t: 0, up: 0, draw: 0, worst: 0 } : null;
 if (perf) { perf.el.id = 'perf'; perf.el.style.cssText = 'position:fixed;left:50%;top:0;transform:translateX(-50%);background:#000c;color:#0f0;font:14px monospace;padding:2px 8px;z-index:99;white-space:pre'; document.body.appendChild(perf.el); renderer.info.autoReset = false; }
-let last = performance.now(), slowN = 0, slowT = 0, slowRuns = 0;
+let last = performance.now(), slowN = 0, slowT = 0, slowRuns = 0, dropped = 0, adaptOff = false;
 function frame(now) {
   const dt = Math.min((now - last) / 1000, 0.1), raw = now - last; last = now;
   // under 45 frames a second for two seconds running: draw fewer pixels (down to 0.6 of a CSS pixel)
@@ -853,7 +941,11 @@ function frame(now) {
   if (slowN >= 60) {
     slowRuns = slowT > 0.6 * slowN ? slowRuns + 1 : 0;
     slowN = 0; slowT = 0;
-    if (slowRuns >= 2 && pixelRatio > 0.6) { pixelRatio = Math.max(0.6, Math.min(pixelRatio, renderer.getPixelRatio()) * 0.8); slowRuns = 0; resize(); }
+    // Fewer pixels only help a GPU that is short of time. When a drop changes nothing (a browser
+    // holding the page at 30 frames a second, a slow CPU), it is taken back and left alone.
+    if (slowRuns >= 2 && dropped && !adaptOff) { pixelRatio = dropped; dropped = 0; adaptOff = true; slowRuns = 0; resize(); }
+    else if (slowRuns === 0) dropped = 0;
+    else if (slowRuns >= 2 && pixelRatio > 0.6 && !adaptOff) { dropped = pixelRatio; pixelRatio = Math.max(0.6, Math.min(pixelRatio, renderer.getPixelRatio()) * 0.8); slowRuns = 0; resize(); }
   }
   const t0 = performance.now();
   if (screen === 'title') titleFrame();
@@ -862,7 +954,7 @@ function frame(now) {
   else if (screen === 'results' && race) resultsFrame(dt);
   if (screen === 'title' && demo) { renderPass.scene = demoScene; demoFrame(dt); }
   else if (screen === 'title' || screen === 'select') stageFrame(dt, screen === 'title');
-  if (screen === 'select') selectAnim();
+  if (screen === 'select') { selectAnim(); emoteFrame(dt); }
   pressedNow.clear();
   tickAudio();
   const t1 = performance.now();
