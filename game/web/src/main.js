@@ -25,6 +25,17 @@ const err = $('err');
 const JA = (new URLSearchParams(location.search).get('lang') || navigator.language || 'en').toLowerCase().startsWith('ja');
 document.documentElement.lang = JA ? 'ja' : 'en';
 document.body.classList.add(JA ? 'ja' : 'en');
+// The machines' ring names in English (the index carries the Japanese ones).
+const NICK_EN = {
+  ph_laptop: 'The Folding Mastermind', ph_ladder: 'Born for the Ladder Match', ph_cabinet: 'The Walking Iron Wall',
+  ph_stapler: 'The Mad Dog of Binding', ph_desk: 'Emperor of Desk Work', ph_toolchest: 'The Giant with Foreign Objects',
+  ph_stove: 'The Scorching Hotplate Fiend', ph_patio: 'The Backyard Tag Team', ph_toolbox: 'The Blue-Collar Brawler',
+  ph_vice: 'The Submission Demon', ph_register: 'The Ka-Ching Miser', ph_lighter: 'The Little Firestarter',
+  ph_microscope: 'The Thousandfold Stare', ph_binoculars: 'The Twin-Eyed Sniper', ph_wrench: 'Master of the Joint Lock',
+  ph_pliers: 'The Biter', ph_tgpliers: 'The All-Purpose Jaw', sf_ender3: 'Climbing Up Layer by Layer',
+  sf_form3: 'Child of the Ultraviolet', sf_scissors: 'The Scissor-Hold Slasher', sf_turntable: 'DJ of the Spinning Hell',
+};
+const nickOf = (e) => (JA ? e.nick : NICK_EN[e.machine] ?? '');
 const T = JA ? {
   tagline: 'アクセル全開！アクセルないけど!!!', start: '機体を選ぶ', sound: '♪ このゲームは音が出ます',
   confirm: '決定', stats: (e) => `最高速 ${e.speed.toFixed(2)} m/s　体長 ${e.body_length.toFixed(2)} m　関節 ${e.joints}`,
@@ -636,7 +647,7 @@ function showTitle() {
   const pool = index.map((e, i) => (good.includes(e.machine) ? i : -1)).filter((i) => i >= 0);
   featured = pool.length ? pool[Math.floor(Math.random() * pool.length)] : 0;
   const e = index[featured];
-  q('#feat .name').textContent = e.name; q('#feat .ja span').textContent = e.name_ja; q('#feat .nick span').textContent = e.nick;
+  q('#feat .name').textContent = e.name; q('#feat .ja span').textContent = e.name_ja; q('#feat .nick span').textContent = nickOf(e);
   q('#feat .st').textContent = T.stats(e);
   stageCam.init = false;
   loadAround(featured);
@@ -672,7 +683,7 @@ function refreshSelect() {
   $('sp0').textContent = `${e.speed.toFixed(2)} m/s`; $('sp1').textContent = `${e.body_length.toFixed(2)} m`;
   $('sp2').textContent = `${e.mass.toFixed(2)} kg`; $('sp3').textContent = String(e.joints);
   [e.speed / maxSpeed, e.body_length / 1.6, Math.log(1 + e.mass) / Math.log(61), e.joints / 8].forEach((f, i) => { $(`sb${i}`).style.width = `${(100 * Math.min(1, Math.max(0.02, f))).toFixed(1)}%`; });
-  q('#plate .name').textContent = e.name; q('#plate .ja span').textContent = e.name_ja; q('#plate .nick span').textContent = e.nick;
+  q('#plate .name').textContent = e.name; q('#plate .ja span').textContent = e.name_ja; q('#plate .nick span').textContent = nickOf(e);
 }
 // The select screen's moves (SWgpMenu::BuildSelectOverlay): on every turn of the ring the
 // number pops, the name plate slides in from the left and the spec card from the right.
@@ -803,7 +814,7 @@ function raceUi() {
   // intro: who this is
   const ii = intro ? R.introIndex() : -1;
   $('intro').hidden = ii < 0; $('skip').hidden = ii < 0;
-  if (ii >= 0) { const d = R.racers[ii].def; q('#intro .name').textContent = d.name; q('#intro .ja span').textContent = d.name_ja; q('#intro .nick span').textContent = d.nick; }
+  if (ii >= 0) { const d = R.racers[ii].def; q('#intro .name').textContent = d.name; q('#intro .ja span').textContent = d.name_ja; q('#intro .nick span').textContent = nickOf(d); }
   // Animations as SWgpRaceOverlay.cpp. Lengths are in design units (1600 x 900).
   const U = (v) => `calc(${v.toFixed(2)} * var(--u))`, ease = (t) => 1 - (1 - Math.min(1, Math.max(0, t))) ** 3;
   const hud = running && (R.leaderPicked || R.raceTime >= WATCH_START_HOLD); // not during the start shot

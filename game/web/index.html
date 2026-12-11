@@ -55,7 +55,8 @@
   #menu .it.on .ja { background: #fff; color: #000; padding: 0 calc(10 * var(--u)); transform: skewX(-12deg); }
   #sound { position: absolute; left: calc(214 * var(--u)); top: calc(560 * var(--u)); transform: rotate(-4.2deg) skewX(-12deg); background: #000; border-left: calc(8 * var(--u)) solid var(--red); padding: calc(6 * var(--u)) calc(18 * var(--u)); }
   #sound span { font: calc(24 * var(--u)) Mplus; white-space: nowrap; }
-  body.en #feat .ja, body.en #feat .nick, body.en .tags, body.en #follow .line .ja { display: none; }
+  body.en #feat .ja, body.en .tags .ja, body.en #follow .line .ja { display: none; } /* English: no second name, the ring name stays */
+  body.en #feat .nick { margin-left: 0; } body.en #feat .nick span, body.en .tags .nick span { font-style: italic; }
   #feat { position: absolute; right: calc(56 * var(--u)); bottom: calc(62 * var(--u)); text-align: right; transform: rotate(-4.2deg); }
   #feat .lab { display: inline-block; background: var(--red); padding: 0 calc(14 * var(--u)); transform: skewX(-12deg); }
   #feat .lab span { font: italic calc(26 * var(--u)) Dela; }
