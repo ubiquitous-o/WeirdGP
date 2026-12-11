@@ -57,6 +57,24 @@ REF_STEPS = 500  # 10 s
 TEX_MAX = 1024  # px; textures are most of a model's size (sf_scissors: 88 MB of PNG)
 
 
+def copy_assets() -> None:
+    """The desktop game's fonts, textures and sound, as the web version uses them (music as
+    m4a and effects as mp3 where there is one: the wav masters are ten times the size)."""
+    import shutil
+
+    desk = WEB.parent / "desktop"
+    for sub, files in (
+        ("fonts", sorted((desk / "Content" / "Fonts").glob("*.ttf")) + sorted((desk / "Content" / "Fonts").glob("*-OFL.txt"))),
+        ("textures", [desk / "Content" / "Textures" / n for n in ("billboards.png", "gate_weirdgp.png")]),
+        ("audio", [desk / "Audio" / n for n in ("bgm_menu.m4a", "bgm_race.m4a", "se_cursor.mp3", "se_confirm.mp3", "se_count.wav",
+                                                 "se_go.wav", "se_intro_a.mp3", "se_intro_b.mp3", "se_cheer_a.mp3", "se_cheer_b.mp3")]),
+    ):
+        out = WEB / "public" / sub
+        out.mkdir(parents=True, exist_ok=True)
+        for f in files:
+            shutil.copyfile(f, out / f.name)
+
+
 def shrink_glb(src: Path, dst: Path) -> None:
     """Copy a machine's glb with its textures scaled to TEX_MAX and re-encoded (JPEG, or
     PNG when the image has transparency). Geometry and everything else is untouched."""
@@ -67,6 +85,13 @@ def shrink_glb(src: Path, dst: Path) -> None:
     gltf = json.loads(raw[20:20 + jlen])
     bin0 = raw[20 + jlen + 8:]
     views = gltf.get("bufferViews", [])
+    # A skin left over from the source model that names nodes the glb no longer has (the
+    # parts are rigid, one node each): three.js stops on it, so it goes.
+    nodes = gltf.get("nodes", [])
+    if any(j >= len(nodes) for sk in gltf.get("skins", []) for j in sk.get("joints", [])):
+        gltf.pop("skins")
+        for nd in nodes:
+            nd.pop("skin", None)
     new = {}
     for img in gltf.get("images", []):
         if "bufferView" not in img:
@@ -146,6 +171,9 @@ def export(run: str) -> dict:
         # body names in MuJoCo order (index 0 is the world): the glb has one node per part
         "bodies": [mujoco.mj_id2name(r.model, mujoco.mjtObj.mjOBJ_BODY, b) for b in range(r.model.nbody)],
         "glb": f"public/models/{glb.name}" if glb.is_file() else None,
+        # actuators that move a visible joint (not the ballast): the ones the intro dance flexes
+        "show_mask": [0.0 if (mujoco.mj_id2name(r.model, mujoco.mjtObj.mjOBJ_ACTUATOR, i) or "").startswith("ballast") else 1.0
+                      for i in range(r.model.nu)],
         "machine": machine,
         "name": NAMES.get(machine, (machine.upper(), machine, ""))[0],
         "name_ja": NAMES.get(machine, (machine.upper(), machine, ""))[1],
@@ -187,6 +215,7 @@ def main() -> None:
                        if "_steer_" in p.name and (p / "policy.npz").is_file()})
     runs = sys.argv[1:] or [newest_steer(m) for m in machines]
     index = [export(r) for r in runs]
+    copy_assets()
     (WEB / "public" / "data" / "index.json").write_text(json.dumps(index, indent=1), encoding="utf-8")
 
 

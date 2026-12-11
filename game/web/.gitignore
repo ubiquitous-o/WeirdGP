@@ -1,3 +1,8 @@
 node_modules/
+# made by tools/export.py
 public/data/
 public/models/
+public/audio/
+public/fonts/
+public/textures/
+dist/

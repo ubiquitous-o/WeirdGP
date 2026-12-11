@@ -1,301 +1,886 @@
-// Web prototype: pick machines, and they run their trained policies in MuJoCo (WebAssembly)
-// in this page, with no server and no Python. Rendering is three.js with the lab's glb
-// models (collision shapes until a model has loaded). The course is a placeholder ring.
+// WEIRD GP in the browser: the desktop game's watching mode (STOIC) with the same flow, course,
+// cameras, screens and sound. MuJoCo (WebAssembly) steps every machine and its policy here in
+// the page; three.js draws. Title -> entry select -> intro -> countdown -> race -> results.
 import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import loadMujoco from '@mujoco/mujoco';
 import { Machine } from './sim.js';
+import { Race, INTRO_SHOT, WATCH_START_HOLD } from './race.js';
+import { WatchCamera, FOV_H, bounds } from './camera.js';
+import { buildTrack } from './track.js';
+import { buildScenery, buildLights } from './scenery.js';
+import { playBgm, playSe, unlock, tickAudio, IntroSound } from './audio.js';
 
+const MAX_RACERS = 12;
 const $ = (id) => document.getElementById(id);
+const q = (sel) => document.querySelector(sel);
 const err = $('err');
-window.addEventListener('error', (e) => { err.textContent = String(e.message); });
-window.addEventListener('unhandledrejection', (e) => { err.textContent = String(e.reason); });
+// Japanese for a Japanese browser, English for everyone else (?lang=ja / ?lang=en overrides).
+const JA = (new URLSearchParams(location.search).get('lang') || navigator.language || 'en').toLowerCase().startsWith('ja');
+document.documentElement.lang = JA ? 'ja' : 'en';
+document.body.classList.add(JA ? 'ja' : 'en');
+const T = JA ? {
+  tagline: 'アクセル全開！アクセルないけど!!!', start: '機体を選ぶ', sound: '♪ このゲームは音が出ます',
+  confirm: '決定', stats: (e) => `最高速 ${e.speed.toFixed(2)} m/s　体長 ${e.body_length.toFixed(2)} m　関節 ${e.joints}`,
+  pick: (n) => `出走させる機体を選べ（最大${n}台）`, spec: ['最高速（学習）', '体長', '重さ', '関節'],
+  machine: '機体', addRemove: '出走に入れる・外す', startRace: '観戦スタート', clearAll: '全部外す', course: 'コース', back: '戻る',
+  courses: { circuit: 'サーキット', oval: 'オーバル', straight: 'ストレート' }, skip: 'スキップ', lastLap: 'ラスト 1 周',
+  free: 'WASD  移動     矢印 / 右ドラッグ  見回す     E Q  上下     Shift  速く\nSpace  フォーカスカメラ     B  メニュー',
+  focus: '← →  機体を切り替え     Space  フリーカメラ\nA D, R F  回り込み     W S  ズーム     V  リセット     B  メニュー',
+  winner: (d) => `WINNER   ${d.name}   ${d.name_ja}`, results: 'リザルト', best: 'ベストラップ', dnf: (n) => `DNF（${n} 周）`, again: 'もう一度', menu: 'メニューへ',
+} : {
+  tagline: 'FULL THROTTLE! (THERE IS NO THROTTLE)', start: 'Choose your machines', sound: '♪ This game plays sound',
+  confirm: 'Confirm', stats: (e) => `Top speed ${e.speed.toFixed(2)} m/s　Length ${e.body_length.toFixed(2)} m　Joints ${e.joints}`,
+  pick: (n) => `Pick the machines to race (up to ${n})`, spec: ['Top speed (trained)', 'Length', 'Weight', 'Joints'],
+  machine: 'Machine', addRemove: 'Entry', startRace: 'Start', clearAll: 'Clear', course: 'Course', back: 'Back',
+  courses: { circuit: 'Circuit', oval: 'Oval', straight: 'Straight' }, skip: 'Skip', lastLap: 'Last lap',
+  free: 'WASD  Move     Arrows / Right Drag  Look     E Q  Up, Down     Shift  Fast\nSpace  Focus Camera     B  Menu',
+  focus: '← →  Switch Machine     Space  Free Camera\nA D, R F  Orbit     W S  Zoom     V  Reset     B  Menu',
+  winner: (d) => `WINNER   ${d.name}`, results: 'RESULTS', best: 'Best lap', dnf: (n) => `DNF (${n} ${n === 1 ? 'lap' : 'laps'})`, again: 'Again', menu: 'Menu',
+};
+addEventListener('error', (e) => { err.textContent = String(e.message || e); });
+addEventListener('unhandledrejection', (e) => { err.textContent = String(e.reason?.stack || e.reason); });
 
-const MAX_ENTRY = 12;
-// MuJoCo is z up; three.js is y up: (x, y, z) -> (x, z, -y).
-const toThree = (x, y, z) => new THREE.Vector3(x, z, -y);
-const Z_UP = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
-
-const mujoco = await loadMujoco();
-const index = await (await fetch('./public/data/index.json')).json();
-
-// -- scene ----------------------------------------------------------------------------
-const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+// -- renderer ---------------------------------------------------------------------------
+const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: true });
+// Resolution: the screen's own, up to about 2560 x 1440 drawn pixels; it steps down by itself
+// when the frame rate stays low (see frame()), so slower graphics cards keep the game smooth.
+let pixelRatio = Math.min(devicePixelRatio, 2);
 renderer.shadowMap.enabled = true;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-document.body.prepend(renderer.domElement);
-const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x15151c);
-scene.fog = new THREE.Fog(0x15151c, 12, 60);
-// Metal parts are black without something to reflect: a neutral studio environment.
-scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
-scene.environmentIntensity = 0.9;
-const camera = new THREE.PerspectiveCamera(45, 1, 0.01, 300);
-const controls = new OrbitControls(camera, renderer.domElement);
-controls.enableDamping = true;
-controls.maxPolarAngle = Math.PI / 2 - 0.03;
-scene.add(new THREE.HemisphereLight(0xffffff, 0x30303a, 0.5));
-const sun = new THREE.DirectionalLight(0xffffff, 2.2);
-sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
-scene.add(sun);
-const ground = new THREE.Mesh(new THREE.CircleGeometry(150, 64), new THREE.MeshStandardMaterial({ color: 0x2c7a3a, roughness: 1 }));
-ground.rotation.x = -Math.PI / 2;
-ground.receiveShadow = true;
-scene.add(ground);
-const world = new THREE.Group(); // MuJoCo frame (z up) inside the y-up scene: glb parts live here
-world.quaternion.copy(Z_UP);
-scene.add(world);
-const courseGroup = new THREE.Group();
-scene.add(courseGroup);
-
-function geomMesh(model, g) {
-  const type = model.geom_type[g], s = model.geom_size.subarray(3 * g, 3 * g + 3);
-  const T = mujoco.mjtGeom;
-  let geo;
-  if (type === T.mjGEOM_BOX.value) geo = new THREE.BoxGeometry(2 * s[0], 2 * s[1], 2 * s[2]);
-  else if (type === T.mjGEOM_SPHERE.value) geo = new THREE.SphereGeometry(s[0], 20, 14);
-  else if (type === T.mjGEOM_CAPSULE.value) geo = new THREE.CapsuleGeometry(s[0], 2 * s[1], 6, 14).rotateX(Math.PI / 2);
-  else if (type === T.mjGEOM_CYLINDER.value) geo = new THREE.CylinderGeometry(s[0], s[0], 2 * s[1], 20).rotateX(Math.PI / 2);
-  else return null;
-  const c = model.geom_rgba.subarray(4 * g, 4 * g + 4);
-  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: new THREE.Color(c[0], c[1], c[2]), roughness: 0.6 }));
-  mesh.castShadow = true;
-  return mesh;
+const camera = new THREE.PerspectiveCamera(40, 1, 0.01, 2000);
+const env = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture; // metal needs something to reflect
+const stage = new THREE.Scene(), raceScene = new THREE.Scene();
+for (const s of [stage, raceScene]) { s.environment = env; }
+stage.environmentIntensity = 0.3; raceScene.environmentIntensity = 0.4;
+const composer = new EffectComposer(renderer);
+const renderPass = new RenderPass(stage, camera);
+const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.35, 0.6, 2.0); // only what glows: lit white paint stays under the threshold
+// The lens, in one pass over the bloomed frame (the desktop's post process): colour fringing
+// towards the corners (SceneFringeIntensity 0.6), and at the circuit film grain (0.12) and
+// lens flare (0.5): ghosts of the floodlights mirrored through the middle of the frame, read
+// from the bloom's own blurred bright image, so only what is over its threshold flares.
+const lens = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, tBright: { value: null }, fringe: { value: 0.6 }, grain: { value: 0 }, flare: { value: 0 }, time: { value: 0 } },
+  vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `
+    uniform sampler2D tDiffuse; uniform sampler2D tBright; uniform float fringe, grain, flare, time; varying vec2 vUv;
+    vec3 ghost(vec2 d, float s, vec3 tint) {
+      vec2 u = 0.5 - d * s;
+      float w = smoothstep(0.62, 0.15, length(u - 0.5));
+      return texture2D(tBright, u).rgb * tint * w;
+    }
+    void main() {
+      vec2 d = vUv - 0.5;
+      vec2 off = d * dot(d, d) * 0.028 * fringe;
+      vec3 c = vec3(texture2D(tDiffuse, vUv + off).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - off).b);
+      if (flare > 0.0) {
+        vec3 f = ghost(d, 0.55, vec3(1.0, 0.75, 0.5)) + ghost(d, 1.25, vec3(0.5, 0.7, 1.0)) * 0.6 + ghost(d, -0.45, vec3(0.7, 1.0, 0.8)) * 0.5;
+        c += f * flare * 1.4;
+      }
+      if (grain > 0.0) {
+        float n = fract(sin(dot(gl_FragCoord.xy + fract(time) * 61.7, vec2(12.9898, 78.233))) * 43758.5453);
+        c *= 1.0 + (n - 0.5) * grain * 0.6; // fine and faint: stronger, it reads as the picture flickering
+      }
+      gl_FragColor = vec4(c, 1.0);
+    }`,
+});
+lens.uniforms.tBright.value = bloom.renderTargetsHorizontal[3].texture; // well blurred: small lamps do not twinkle
+composer.addPass(renderPass); composer.addPass(bloom); composer.addPass(lens); composer.addPass(new OutputPass());
+function resize() {
+  const w = innerWidth, h = innerHeight, pr = Math.min(pixelRatio, Math.sqrt(2560 * 1440 / Math.max(1, w * h)));
+  renderer.setPixelRatio(pr); composer.setPixelRatio(pr);
+  renderer.setSize(w, h, false); composer.setSize(w, h);
+  camera.aspect = w / h;
+}
+addEventListener('resize', resize); resize();
+const setFovH = (deg) => { camera.fov = 2 * Math.atan(Math.tan(deg * Math.PI / 360) / camera.aspect) * 180 / Math.PI; camera.updateProjectionMatrix(); };
+const tq = new THREE.Quaternion(), tq2 = new THREE.Quaternion();
+const Z_UP = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
+function disposeTree(o) {
+  o.traverse((x) => {
+    if (x.userData.shared) return; // a machine's parts: their geometry belongs to the cached glb
+    x.geometry?.dispose();
+    for (const m of [].concat(x.material || [])) { for (const k of ['map', 'bumpMap']) m[k]?.dispose(); m.dispose(); }
+  });
 }
 
-// -- data, loaded once per machine ------------------------------------------------------
+// -- data -------------------------------------------------------------------------------
+const mujoco = await loadMujoco();
+const index = await (await fetch('./public/data/index.json')).json();
+index.sort((a, b) => a.body_length - b.body_length || (a.machine < b.machine ? -1 : 1)); // smallest first, as the desktop's ring
+await Promise.all([document.fonts.load('40px Dela'), document.fonts.load('40px Mplus')]).catch(() => {});
+const texLoader = new THREE.TextureLoader(), gltfLoader = new GLTFLoader();
 const defCache = new Map(), glbCache = new Map();
-const loader = new GLTFLoader();
 const loadDef = (name) => {
   if (!defCache.has(name)) defCache.set(name, fetch(`./public/data/${name}.json`).then((r) => r.json()));
   return defCache.get(name);
 };
 const loadGlb = (def) => {
-  if (!glbCache.has(def.machine)) glbCache.set(def.machine, loader.loadAsync(`./${def.glb}`));
+  if (!glbCache.has(def.machine)) glbCache.set(def.machine, gltfLoader.loadAsync(`./${def.glb}`));
   return glbCache.get(def.machine);
 };
-
-// -- race -----------------------------------------------------------------------------
-// Each machine is its own MuJoCo model (as in the game), so they do not collide. The course
-// is a ring with one lane per machine, small machines inside; a machine aims at a point a
-// little ahead on its lane, flat out.
-let racers = [], showShapes = false, focus = 0, raceId = 0, simTime = 0;
-const look = new THREE.Vector3();
-
-function clearRace() {
-  raceId++;
-  for (const r of racers) {
-    for (const [, mesh] of r.meshes) { scene.remove(mesh); mesh.geometry.dispose(); mesh.material.dispose(); }
-    for (const [, node] of r.parts) world.remove(node);
-    r.m.dispose();
+/** The machine's parts as three.js nodes (one per MuJoCo body), to be posed in a z-up group. */
+// A machine's materials as the desktop draws them: its glb reader takes the base colour and
+// its texture only. Two things in the files would otherwise show wrongly here:
+// - several carry a blue emissive colour with no emissive texture, which tints the whole
+//   part blue;
+// - clear plastic (KHR_materials_transmission) is drawn by refracting what is behind it, which
+//   on the red stage turns it pink, and costs a second pass over the scene.
+function plainMaterial(m) {
+  if (m.userData.plain) return;
+  m.userData.plain = true;
+  if (m.emissive) { m.emissive.setRGB(0, 0, 0); m.emissiveMap = null; }
+  // - many are fully metal, and a metal shows only what it reflects: on the dark stage, black.
+  //   The desktop draws every part as a non-metal of roughness 0.6.
+  if ('metalness' in m) { m.metalness = 0; m.roughness = 0.6; m.metalnessMap = null; m.roughnessMap = null; }
+  if (m.transmission > 0) { m.transmission = 0; m.thickness = 0; m.transparent = true; m.depthWrite = false; }
+  m.needsUpdate = true;
+}
+async function makeParts(def) {
+  const parts = [];
+  if (!def.glb) return parts;
+  const copy = (await loadGlb(def)).scene.clone(true);
+  for (const node of [...copy.children]) {
+    const b = def.bodies.indexOf(node.name);
+    if (b < 1) continue;
+    node.traverse((o) => { o.userData.shared = true; if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; [].concat(o.material).forEach(plainMaterial); } });
+    parts.push([b, node]);
   }
-  racers = [];
-  courseGroup.clear();
+  return parts;
 }
 
-async function startRace(names) {
-  clearRace();
-  const id = raceId;
-  const defs = (await Promise.all(names.map(loadDef))).sort((a, b) => a.body_length - b.body_length);
-  if (id !== raceId) return;
-  let radius = 3.0, outer = radius;
-  racers = defs.map((def) => {
-    const lane = Math.max(0.5, def.body_length * 1.6);
-    radius += lane / 2;
-    const m = new Machine(mujoco, def);
-    const meshes = [];
-    for (let g = 0; g < m.model.ngeom; g++) {
-      if (m.model.geom_bodyid[g] === 0) continue; // the floor
-      const mesh = geomMesh(m.model, g);
-      if (mesh) { scene.add(mesh); meshes.push([g, mesh]); }
-    }
-    const r = { def, m, meshes, parts: [], radius, lane, angle: 0, dist: 0, speed: 0 };
-    radius += lane / 2;
-    outer = radius;
-    if (def.glb) {
-      loadGlb(def).then((gltf) => {
-        if (id !== raceId) return;
-        const copy = gltf.scene.clone(true);
-        for (const node of [...copy.children]) {
-          const b = def.bodies.indexOf(node.name);
-          if (b < 1) continue;
-          node.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-          world.add(node);
-          r.parts.push([b, node]);
-        }
-        for (const [, mesh] of r.meshes) mesh.visible = showShapes;
-      }).catch((e) => { err.textContent = `${def.machine}.glb: ${e}`; });
-    }
-    return r;
-  });
-  const road = new THREE.Mesh(new THREE.RingGeometry(2.7, outer + 0.3, 128), new THREE.MeshStandardMaterial({ color: 0x4a4a50, roughness: 0.95 }));
-  road.rotation.x = -Math.PI / 2; road.position.y = 0.001; road.receiveShadow = true;
-  const line = new THREE.Mesh(new THREE.PlaneGeometry(outer + 0.3 - 2.7, 0.12), new THREE.MeshBasicMaterial({ color: 0xffffff }));
-  line.rotation.x = -Math.PI / 2; line.position.set((outer + 0.3 + 2.7) / 2, 0.002, 0);
-  courseGroup.add(road, line);
-  const span = outer + 2;
-  Object.assign(sun.shadow.camera, { left: -span, right: span, top: span, bottom: -span, near: 0.5, far: 4 * span });
-  sun.shadow.camera.updateProjectionMatrix();
-  sun.position.set(span * 0.4, span * 1.2, span * 0.5);
-  restart();
-  focus = racers.length - 1;
-  const f = racers[focus], size = Math.max(0.3, f.def.body_length);
-  look.copy(toThree(f.radius, 0, size / 2));
-  camera.position.copy(look).add(new THREE.Vector3(size * 2.2, size * 1.6, size * 2.6));
-  setScreen(false);
-}
-
-function restart() {
-  simTime = 0;
-  for (const r of racers) {
-    r.m.place(r.radius, 0, Math.PI / 2); // on the line, facing along the lane (counter-clockwise)
-    r.angle = 0; r.dist = 0; r.speed = 0;
-  }
-}
-
-function stepRacer(r) {
-  const q = r.m.data.qpos;
-  const a = Math.atan2(q[1], q[0]);
-  let d = a - (r.angle % (2 * Math.PI));
-  d = ((d + 3 * Math.PI) % (2 * Math.PI)) - Math.PI; // progress since the last step
-  r.angle += d;
-  r.dist = r.angle * r.radius;
-  // Aim at the lane about one body length ahead (at least 0.1 rad).
-  const ahead = a + Math.max(0.1, Math.max(r.def.body_length, r.speed * 0.6) / r.radius);
-  const tx = r.radius * Math.cos(ahead) - q[0], ty = r.radius * Math.sin(ahead) - q[1];
-  const n = Math.hypot(tx, ty) || 1;
-  r.m.step([r.def.speed_max * tx / n, r.def.speed_max * ty / n]); // flat out toward it
-  r.speed = Math.hypot(r.m.vEma[0], r.m.vEma[1]);
-}
-
-const m4 = new THREE.Matrix4(), tq = new THREE.Quaternion();
-function sync(r) {
-  const d = r.m.data;
-  if (showShapes || r.parts.length === 0) {
-    const pos = d.geom_xpos, mat = d.geom_xmat;
-    for (const [g, mesh] of r.meshes) {
-      const o = 9 * g;
-      m4.set(mat[o], mat[o + 1], mat[o + 2], 0, mat[o + 3], mat[o + 4], mat[o + 5], 0, mat[o + 6], mat[o + 7], mat[o + 8], 0, 0, 0, 0, 1);
-      mesh.quaternion.copy(Z_UP).multiply(tq.setFromRotationMatrix(m4));
-      mesh.position.copy(toThree(pos[3 * g], pos[3 * g + 1], pos[3 * g + 2]));
-    }
-  }
-  const xp = d.xpos, xq = d.xquat;
-  for (const [b, node] of r.parts) {
-    node.position.set(xp[3 * b], xp[3 * b + 1], xp[3 * b + 2]);
-    node.quaternion.set(xq[4 * b + 1], xq[4 * b + 2], xq[4 * b + 3], xq[4 * b]);
-  }
-}
-
-// -- entry select ---------------------------------------------------------------------
-const picked = new Set();
-let cursor = 0, selecting = true;
-const grid = $('grid');
-const cards = index.map((e, i) => {
-  const c = document.createElement('div');
-  c.className = 'card';
-  c.innerHTML = `<div class="en">${e.name}</div><div class="ja">${e.name_ja} — ${e.nick}</div>`
-    + `<div class="sp">${e.speed.toFixed(2)} m/s &nbsp; ${e.body_length.toFixed(2)} m &nbsp; ${e.mass.toFixed(2)} kg</div>`;
-  c.addEventListener('click', () => { cursor = i; toggle(e.machine); });
-  grid.appendChild(c);
-  return c;
-});
-function refresh() {
-  cards.forEach((c, i) => {
-    c.classList.toggle('on', picked.has(index[i].machine));
-    c.classList.toggle('cur', i === cursor);
-  });
-  $('count').textContent = `ENTRY ${picked.size} / ${MAX_ENTRY}`;
-  $('start').disabled = picked.size === 0;
-}
-function toggle(name) {
-  if (picked.has(name)) picked.delete(name);
-  else if (picked.size < MAX_ENTRY) picked.add(name);
-  refresh();
-}
-function setScreen(select) {
-  selecting = select;
-  $('select').hidden = !select;
-  for (const id of ['hud', 'keys', 'who']) $(id).hidden = select;
-}
-const go = () => { if (picked.size) startRace([...picked]); };
-$('start').addEventListener('click', go);
-$('clear').addEventListener('click', () => { picked.clear(); refresh(); });
-$('random').addEventListener('click', () => {
-  picked.clear();
-  const pool = index.map((e) => e.machine);
-  while (picked.size < Math.min(8, index.length)) picked.add(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
-  refresh();
-});
-refresh();
-
+// -- input ------------------------------------------------------------------------------
+const held = new Set(), pressedNow = new Set();
+const BROWSER_KEYS = ['Escape', 'Enter', 'NumpadEnter', 'Tab', 'Backspace'], KEY_AS = { KeyB: 'Back', KeyG: 'Start' };
 addEventListener('keydown', (e) => {
-  if (selecting) {
-    const cols = Math.max(1, Math.round(grid.clientWidth / cards[0].getBoundingClientRect().width));
-    const move = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -cols, ArrowDown: cols }[e.code];
-    if (move) { cursor = Math.min(index.length - 1, Math.max(0, cursor + move)); cards[cursor].scrollIntoView({ block: 'nearest' }); refresh(); }
-    else if (e.code === 'Space') toggle(index[cursor].machine);
-    else if (e.code === 'Enter' || e.code === 'Tab') go();
-    else if (e.code === 'KeyR') { picked.clear(); refresh(); }
-    else return;
-    e.preventDefault();
-    return;
-  }
-  if (e.code === 'KeyX') focus = (focus + 1) % racers.length;
-  else if (e.code === 'KeyZ') focus = (focus + racers.length - 1) % racers.length;
-  else if (e.code === 'KeyR') restart();
-  else if (e.code === 'Escape') { clearRace(); setScreen(true); }
-  else if (e.code === 'KeyG') { // collision shapes on / off
-    showShapes = !showShapes;
-    for (const r of racers) for (const [, mesh] of r.meshes) mesh.visible = showShapes || r.parts.length === 0;
-  }
+  unlock();
+  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault(); // the page must not scroll
+  // Esc, Enter, Tab and Backspace do nothing here: the browser has its own uses for them
+  // (leaving fullscreen, going back). Space confirms, B goes back, G starts the race.
+  if (e.code === 'Tab') e.preventDefault(); // or the focus leaves the game and the keys with it
+  if (BROWSER_KEYS.includes(e.code)) return;
+  const code = KEY_AS[e.code] ?? e.code;
+  if (!e.repeat) pressedNow.add(code);
+  held.add(code);
 });
+addEventListener('keyup', (e) => held.delete(KEY_AS[e.code] ?? e.code));
+addEventListener('blur', () => held.clear());
+addEventListener('pointerdown', () => { unlock(); window.focus(); }); // embedded in a page (itch.io): the keys go to the frame once it is clicked
+// held, or tapped so briefly that it was down and up again within one frame
+const keys = (c) => (held.has(c) || pressedNow.has(c) ? 1 : 0), pressed = (c) => pressedNow.has(c);
+const press = (code) => pressedNow.add(code); // a clicked legend counts as its key
+let dragging = false;
+$('view').addEventListener('contextmenu', (e) => e.preventDefault());
+$('view').addEventListener('pointerdown', (e) => { if (e.button === 2) dragging = true; });
+addEventListener('pointerup', () => { dragging = false; });
+addEventListener('pointermove', (e) => { if (dragging && watch) watch.mouseLook(e.movementX, e.movementY); });
 
-function resize() {
-  renderer.setSize(innerWidth, innerHeight);
-  camera.aspect = innerWidth / innerHeight;
-  camera.updateProjectionMatrix();
+function legend(el, items) { // items: [keys label, text, key code to press on click]
+  el.innerHTML = '';
+  for (const [k, text, code] of items) {
+    const d = document.createElement('div');
+    d.className = 'k' + (code ? ' click' : '');
+    d.innerHTML = `<b>${k}</b><span>${text}</span>`;
+    if (code) d.addEventListener('click', () => press(code));
+    el.appendChild(d);
+  }
 }
-addEventListener('resize', resize);
-resize();
+let screen = 'loadscr';
+function show(name) {
+  screen = name;
+  for (const s of document.querySelectorAll('#ui > section')) s.hidden = s.id !== name;
+}
 
-// -- loop -----------------------------------------------------------------------------
-const DT = 0.02; // control period (def.dt), the same for every machine
-const rows = $('rows'), stat = $('stat'), who = $('who');
-let acc = 0, last = performance.now(), simMs = 0, frames = 0;
+// -- showroom (title and entry select) ----------------------------------------------------
+// As the desktop's WgpShowroom.cpp, in metres: every machine on its own dark pedestal with a
+// glowing rim, round a ring that turns to bring the one in focus to the front; a glossy black
+// floor, a dashed ring of red light inside the pedestals, a skyline of black and red slanted
+// slabs; a white spot from above and a red light behind the focused machine; the camera
+// outside the ring, as far out as frames the machine left of the spec card and above the plate.
+stage.background = new THREE.Color(0.004, 0.001, 0.0015);
+stage.fog = new THREE.FogExp2(new THREE.Color(0.02, 0.004, 0.006), 0.03);
+stage.environmentIntensity = 0.1;
+const SHOW_FOV = 40, SPIN_DEG_S = 24, POP_S = 0.45, FILL_X = 0.42, FILL_Y = 0.40;
+const RAD = Math.PI / 180, clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const unwind = (a) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
+const glowColor = (c, k) => new THREE.Color(c[0] * k, c[1] * k, c[2] * k);
+const SHOW_RED = [1, 0.02, 0.03];
+/** Camera distance (m) and elevation (degrees down) that frame a machine of this size. */
+function frameFor(rxy, height, aspect) {
+  const flat = clamp(1 - height / Math.max(2 * rxy, 1e-3), 0, 1); // flat machines are seen from higher up
+  const elev = 14 + 22 * flat, e = elev * RAD, tanH = Math.tan(SHOW_FOV / 2 * RAD), tanV = tanH / aspect;
+  // turning, it sweeps a cylinder of radius rxy: its half width on screen; side and top give its half height
+  const halfV = 0.5 * (height * Math.cos(e) + 2 * rxy * Math.sin(e));
+  return { dist: Math.max(Math.max(rxy / (FILL_X * tanH), halfV / (FILL_Y * tanV)) + rxy, 0.30), elev };
+}
+const pedTop = (pedR) => clamp(0.45 * pedR + 0.06, 0.08, 0.26);
+const easeOutBack = (t) => { t = clamp(t, 0, 1); const c = 1.7, u = t - 1; return 1 + (c + 1) * u * u * u + c * u * u; };
+const slots = [];
+let ringR = 3.2;
+const stageSpot = new THREE.SpotLight(new THREE.Color(1, 0.95, 0.88), 1, 0, 0.5, 0.45, 2);
+stageSpot.castShadow = true; stageSpot.shadow.mapSize.set(1024, 1024); stageSpot.shadow.bias = -0.0005;
+const stageBack = new THREE.PointLight(new THREE.Color(...SHOW_RED), 1, 0, 2);
+stage.add(stageSpot, stageSpot.target, stageBack, new THREE.HemisphereLight(0xffffff, 0x200408, 0.03));
+{
+  const unit = new THREE.CylinderGeometry(1, 1, 1, 64);
+  const pedMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.012, 0.012, 0.014), roughness: 0.55, envMapIntensity: 0.3 });
+  const haloTex = (() => {
+    const cv = document.createElement('canvas'); cv.width = cv.height = 128;
+    const g = cv.getContext('2d'), r = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.5, 'rgba(255,255,255,0.75)'); r.addColorStop(0.68, 'rgba(255,255,255,0.3)'); r.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = r; g.fillRect(0, 0, 128, 128);
+    return new THREE.CanvasTexture(cv);
+  })();
+  for (const e of index) {
+    // Until its model is in, its size is guessed from its length; loadSlot() measures it at rest.
+    const s = { e, rxy: Math.max(0.55 * e.body_length, 0.02), height: Math.max(0.6 * e.body_length, 0.01), spin: 0, state: 0, shownAt: -1, theta: 0 };
+    s.pedR = Math.max(1.12 * s.rxy + 0.04, 0.10);
+    s.group = new THREE.Group();
+    s.rimMat = new THREE.MeshBasicMaterial({ color: 0x000000 });
+    s.rim = new THREE.Mesh(unit, s.rimMat);
+    s.haloMat = new THREE.MeshBasicMaterial({ map: haloTex, color: 0x000000, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+    s.halo = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), s.haloMat); // the rim's light on the glossy floor
+    s.halo.rotation.x = -Math.PI / 2; s.halo.position.y = 0.003;
+    s.ped = new THREE.Mesh(unit, pedMat);
+    s.ped.receiveShadow = true;
+    s.table = new THREE.Group();
+    s.zup = new THREE.Group(); s.zup.quaternion.copy(Z_UP); s.table.add(s.zup);
+    s.group.add(s.halo, s.rim, s.ped, s.table);
+    stage.add(s.group);
+    slots.push(s);
+  }
+}
+function sizeSlot(s) { // pedestal (sized to its machine) and its glowing rim
+  const top = pedTop(s.pedR);
+  s.rim.scale.set(1.15 * s.pedR, 0.03, 1.15 * s.pedR); s.rim.position.y = 0.015;
+  s.halo.scale.setScalar(1.55 * s.pedR);
+  s.ped.scale.set(s.pedR, top, s.pedR); s.ped.position.y = top / 2;
+  s.table.position.y = top;
+}
+let maxPedR = 0, maxCam = 0;
+{
+  // Pedestals round the ring, each arc as wide as its pedestal plus a gap that grows with the
+  // bigger neighbour, so a small machine is not framed against a huge one next door.
+  const n = slots.length, arc = [];
+  let total = 0;
+  for (let k = 0; k < n; k++) {
+    const next = slots[(k + 1) % n].pedR, gap = 0.30 + 0.6 * Math.max(slots[k].pedR, next);
+    arc.push(slots[k].pedR + gap + next); total += arc[k];
+  }
+  ringR = Math.max(total / (2 * Math.PI), 3.2);
+  const scale = 2 * Math.PI * ringR / Math.max(total, 1e-3);
+  let at = 0;
+  slots.forEach((s, k) => { s.theta = at * scale / ringR; at += arc[k]; sizeSlot(s); maxPedR = Math.max(maxPedR, s.pedR); maxCam = Math.max(maxCam, frameFor(s.rxy, s.height, 16 / 9).dist); });
+  // (matt here: without real reflections a glossy floor only shows the spot as a grey sheen)
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(ringR + maxCam + 4, 96), new THREE.MeshStandardMaterial({ color: new THREE.Color(0.006, 0.006, 0.007), roughness: 1, envMapIntensity: 0 }));
+  floor.rotation.x = -Math.PI / 2; floor.position.y = -0.01; floor.receiveShadow = true;
+  stage.add(floor);
+  const o = new THREE.Object3D(), box = new THREE.BoxGeometry(1, 1, 1);
+  // a ring of red light inside the pedestals
+  const innerR = Math.max(ringR - maxPedR - 0.6, 0.4 * ringR);
+  // (x6 on the desktop, where bloom spreads it as red light. Tone mapped here, that much red
+  // comes out a pale salmon: the dashes are kept a red the screen can show, and the glow round
+  // them is drawn, a soft red band on the floor.)
+  const dashes = new THREE.InstancedMesh(box, new THREE.MeshBasicMaterial({ color: glowColor(SHOW_RED, 1.3) }), 96);
+  const dashGlow = new THREE.Mesh(new THREE.RingGeometry(Math.max(innerR - 0.7, 0.01), innerR + 0.7, 128, 1), new THREE.ShaderMaterial({
+    uniforms: { R: { value: innerR }, color: { value: glowColor(SHOW_RED, 0.5) } },
+    vertexShader: 'varying vec2 p; void main() { p = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'uniform float R; uniform vec3 color; varying vec2 p; void main() { float d = (length(p) - R) / 0.7; float a = exp(-d * d * 9.0) + 0.35 * exp(-d * d * 2.5); gl_FragColor = vec4(color * a * (1.0 - smoothstep(0.8, 1.0, abs(d))), 1.0); }',
+    transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
+  }));
+  dashGlow.rotation.x = -Math.PI / 2; dashGlow.position.y = 0.003; stage.add(dashGlow);
+  for (let k = 0; k < 96; k++) {
+    const a = 2 * Math.PI * k / 96;
+    o.position.set(innerR * Math.cos(a), 0.005, innerR * Math.sin(a)); o.rotation.set(0, -(a + Math.PI / 2), 0); o.scale.set(2 * Math.PI * innerR / 96 * 0.62, 0.01, 0.06);
+    o.updateMatrix(); dashes.setMatrixAt(k, o.matrix);
+  }
+  // a skyline of black and red slanted slabs all around, beyond where the camera goes
+  let seed = 7;
+  const rnd = (lo, hi) => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return lo + (hi - lo) * seed / 4294967296; };
+  const reds = new THREE.InstancedMesh(box, new THREE.MeshBasicMaterial({ color: glowColor(SHOW_RED, 1.2) }), 22);
+  const blacks = new THREE.InstancedMesh(box, new THREE.MeshStandardMaterial({ color: new THREE.Color(0.01, 0.01, 0.01), roughness: 0.4 }), 42);
+  let nr = 0, nb = 0;
+  const big = Math.max(1, maxCam / 9);
+  for (let k = 0; k < 64; k++) {
+    const a = 2 * Math.PI * (k + rnd(-0.3, 0.3)) / 64, rr = ringR + maxCam + 3 + rnd(0, 6), h = rnd(3, 14) * big, w = rnd(0.8, 2.6) * big;
+    o.position.set(rr * Math.cos(a), h / 2 - 0.4, rr * Math.sin(a)); o.rotation.set(0, Math.PI / 2 - a, rnd(-14, 14) * RAD, 'YXZ'); o.scale.set(w, h, 0.3);
+    o.updateMatrix();
+    if (k % 3 === 0) reds.setMatrixAt(nr++, o.matrix); else blacks.setMatrixAt(nb++, o.matrix);
+  }
+  reds.count = nr; blacks.count = nb;
+  for (const m of [dashes, reds, blacks]) { m.frustumCulled = false; stage.add(m); }
+}
+async function loadSlot(s) { // the machine at rest on its pedestal, measured as it stands
+  if (s.state) return;
+  s.state = 1;
+  const def = await loadDef(s.e.machine);
+  const parts = await makeParts(def);
+  const m = new Machine(mujoco, def);
+  m.place(0, 0, 0); // the way it runs = +x
+  for (let i = 0; i < 75; i++) m.scriptedStep(null); // lands and settles (1.5 s)
+  const bb = bounds(m), xp = m.data.xpos, xq = m.data.xquat;
+  const px = bb ? bb.c[0] : 0, py = bb ? bb.c[1] : 0; // it turns about the middle of its box
+  if (bb) {
+    s.rxy = Math.max(0.5 * Math.hypot(bb.hi[0] - bb.lo[0], bb.hi[1] - bb.lo[1]), 0.02);
+    s.height = Math.max(bb.hi[2] - bb.lo[2], 0.01);
+    s.pedR = Math.max(1.12 * s.rxy + 0.04, 0.10);
+    sizeSlot(s);
+  }
+  for (const [b, node] of parts) {
+    node.position.set(xp[3 * b] - px, xp[3 * b + 1] - py, xp[3 * b + 2]);
+    node.quaternion.set(xq[4 * b + 1], xq[4 * b + 2], xq[4 * b + 3], xq[4 * b]);
+    s.zup.add(node);
+  }
+  m.dispose();
+  s.table.scale.setScalar(0.01);
+  s.shownAt = performance.now() / 1000; // grows in
+  s.state = 2;
+}
+let focus = 0, course = 'circuit', featured = 0;
+const picked = []; // machine names in the order they were entered
+const stageCam = { init: false, target: new THREE.Vector3(), dist: 1, elev: 20, ring: 0, ringTo: 0, clock: 0 };
+function loadAround(i) { // the one in focus first, then its neighbours outwards, one at a time
+  const order = [];
+  for (let d = 0; d <= index.length / 2; d++) { order.push((i + d) % index.length); order.push((i - d + index.length) % index.length); }
+  const mine = ++loadAround.id;
+  (async () => { for (const k of order) { if (mine !== loadAround.id) return; await loadSlot(slots[k]).catch((e) => { err.textContent = `${slots[k].e.machine}: ${e}`; }); } })();
+}
+loadAround.id = 0;
+const sv = { out: new THREE.Vector3(), from: new THREE.Vector3(), f: new THREE.Vector3(), right: new THREE.Vector3(), up: new THREE.Vector3(), aim: new THREE.Vector3(), want: new THREE.Vector3() };
+function stageFrame(dt, title) {
+  const n = slots.length, fi = title ? featured : focus, F = slots[fi], C = stageCam, now = performance.now() / 1000;
+  C.clock += dt;
+  // the ring turns the short way to bring the focused pedestal to the front
+  const cur = ((C.ringTo % n) + n) % n;
+  let d = fi - cur; if (d > n / 2) d -= n; else if (d < -n / 2) d += n;
+  C.ringTo += d;
+  C.ring = C.init ? C.ring + (C.ringTo - C.ring) * (1 - Math.exp(-9 * dt)) : C.ringTo;
+  const at = (i) => { const w = Math.floor(i / n); return slots[i - w * n].theta + 2 * Math.PI * w; };
+  const fl = Math.floor(C.ring), phi = at(fl) + (at(fl + 1) - at(fl)) * (C.ring - fl);
+  slots.forEach((s, k) => {
+    const rel = unwind(s.theta - phi);
+    s.group.position.set(ringR * Math.cos(rel), 0, -ringR * Math.sin(rel)); // the next ones come in from the right
+    if (k === fi) s.spin += SPIN_DEG_S * dt; // turns about its vertical axis while focused
+    else s.spin = (s.spin - 360 * Math.round(s.spin / 360)) * Math.exp(-3 * dt); // the others ease back the short way
+    s.table.rotation.y = -(-rel / RAD + 35 + s.spin) * RAD;
+    const on = picked.includes(s.e.machine), pulse = s.state === 2 ? 1 : 0.5 + 0.5 * Math.sin(now * 6 + k);
+    const col = on ? SHOW_RED : k === fi ? [1, 1, 1] : [0.25, 0.25, 0.25], str = (on ? 1.3 : k === fi ? 1.8 : 0.4) * pulse; // (picked: 10 on the desktop; here that tone-maps to white, not red) // (focus: 3 on the desktop; here kept under the bloom threshold, which spreads wider)
+    s.rimMat.color.setRGB(col[0] * str, col[1] * str, col[2] * str);
+    const hs = (on ? 9 : Math.min(str, 4)) * 0.03; // the glow on the floor: capped, or a picked rim's (x10) burns out to white
+    s.haloMat.color.setRGB(col[0] * hs, col[1] * hs, col[2] * hs);
+    if (s.shownAt >= 0) {
+      const t = (now - s.shownAt) / POP_S;
+      s.table.scale.setScalar(t >= 1 ? 1 : Math.max(0.01, easeOutBack(t)));
+      if (t >= 1) s.shownAt = -1;
+    }
+  });
+  // Camera: outside the ring in front of the focused pedestal, drifting a little; glides from
+  // one machine's framing to the next.
+  const aspect = camera.aspect, want = frameFor(F.rxy, F.height, aspect);
+  if (title) want.dist /= 0.8;
+  sv.want.set(ringR, pedTop(F.pedR) + 0.5 * F.height, 0);
+  const k = C.init ? 1 - Math.exp(-5 * dt) : 1;
+  C.target.lerp(sv.want, k);
+  C.dist = Math.exp(Math.log(C.dist) + (Math.log(want.dist) - Math.log(C.dist)) * k);
+  C.elev += (want.elev - C.elev) * k;
+  C.init = true;
+  const e = (C.elev + 1.5 * Math.sin(C.clock * 0.5)) * RAD, az = (-8 + 3 * Math.sin(C.clock * 0.35)) * RAD;
+  sv.out.set(C.target.x, 0, C.target.z).normalize();
+  const side = [-sv.out.z, sv.out.x]; // (x, z)
+  sv.from.set(C.target.x + (sv.out.x * Math.cos(az) + side[0] * Math.sin(az)) * C.dist * Math.cos(e), C.target.y + C.dist * Math.sin(e), C.target.z + (sv.out.z * Math.cos(az) + side[1] * Math.sin(az)) * C.dist * Math.cos(e));
+  // aimed off the machine, so it sits left of the spec card and above the name plate
+  const sx = title ? 0.72 : 0.45, sy = title ? 0.45 : 0.40;
+  sv.f.subVectors(C.target, sv.from).normalize();
+  sv.right.crossVectors(sv.f, camera.up).normalize(); sv.up.crossVectors(sv.right, sv.f);
+  const halfW = C.dist * Math.tan(SHOW_FOV / 2 * RAD), halfV = halfW / aspect;
+  sv.aim.copy(C.target).addScaledVector(sv.right, (0.5 - sx) * 2 * halfW).addScaledVector(sv.up, -(0.5 - sy) * 2 * halfV);
+  camera.position.copy(sv.from); camera.lookAt(sv.aim);
+  camera.near = Math.max(0.01, 0.02 * C.dist); camera.far = 600;
+  setFovH(SHOW_FOV);
+  // the spot from above, a little in front; the red light behind: sized with the framing
+  const spotH = Math.max(1.2, 1.1 * C.dist), spotD = Math.hypot(0.25 * spotH, spotH);
+  stageSpot.position.copy(C.target).addScaledVector(sv.out, 0.25 * spotH).setY(C.target.y + spotH);
+  stageSpot.target.position.copy(C.target);
+  stageSpot.angle = clamp(Math.atan(0.42 * C.dist / spotD) / RAD, 6, 40) * RAD;
+  stageSpot.intensity = 2.2 * spotD * spotD; stageSpot.distance = 2.5 * spotD;
+  stageSpot.shadow.camera.near = 0.2 * spotD; stageSpot.shadow.camera.far = 2.5 * spotD;
+  const backD = 0.6 * C.dist;
+  stageBack.position.copy(C.target).addScaledVector(sv.out, -backD).setY(C.target.y + 0.35 * C.dist);
+  stageBack.intensity = 2.5 * backD * backD; stageBack.distance = 3.5 * backD;
+  stage.fog.density = 0.25 / (ringR + maxCam + 9); // the far slabs dim, not gone
+}
+
+// -- the title's attract run ------------------------------------------------------------------
+// As on the desktop (WgpRace.cpp BuildDemoStage and the demo camera): the featured machine laps
+// the circuit on its own on a glossy black floor between red dashes of light, black and red
+// slabs standing about in a dark red haze, a white spot above it and a red light behind
+// travelling along; a low three-quarter camera from in front swings slowly from side to side
+// and keeps the machine right of centre (the menu is on the left).
+const demoScene = new THREE.Scene();
+demoScene.environment = env; demoScene.environmentIntensity = 0.18;
+demoScene.background = new THREE.Color(0x030101);
+let demo = null, demoId = 0;
+function poseParts(R, partsList, alpha) { // machines, drawn between their last two steps
+  R.racers.forEach((r, i) => {
+    for (const [b, node] of partsList[i]) {
+      const p = 3 * b, o = 4 * b;
+      node.position.set(r.prevPos[p] + (r.curPos[p] - r.prevPos[p]) * alpha, r.prevPos[p + 1] + (r.curPos[p + 1] - r.prevPos[p + 1]) * alpha, r.prevPos[p + 2] + (r.curPos[p + 2] - r.prevPos[p + 2]) * alpha);
+      tq.set(r.prevQuat[o + 1], r.prevQuat[o + 2], r.prevQuat[o + 3], r.prevQuat[o]);
+      tq2.set(r.curQuat[o + 1], r.curQuat[o + 2], r.curQuat[o + 3], r.curQuat[o]);
+      node.quaternion.copy(tq.slerp(tq2, alpha));
+    }
+  });
+}
+function endDemo() {
+  demoId++;
+  if (!demo) return;
+  demo.race.dispose();
+  for (const o of [...demoScene.children]) { demoScene.remove(o); disposeTree(o); }
+  demo = null;
+}
+async function startDemo(e) {
+  endDemo();
+  const id = demoId;
+  const def = await loadDef(e.machine), parts = await makeParts(def);
+  if (id !== demoId || screen !== 'title') return;
+  const R = new Race(mujoco, [def], 'circuit', { demo: true }), c = R.course, W = c.halfWidth;
+  const P = (xy, z = 0) => new THREE.Vector3(xy[0], z, -xy[1]);
+  const red = [0.86, 0.02, 0.04];
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(2 * (c.extent()[0] + 30 * W), 2 * (c.extent()[1] + 30 * W)), new THREE.MeshStandardMaterial({ color: new THREE.Color(0.006, 0.006, 0.007), roughness: 1, envMapIntensity: 0 }));
+  floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true;
+  // red dashes of light either side of the line the machine runs
+  const pos = [], idx = [], dash = 0.6 * W, gap = 0.4 * W, half = 0.03 * W, z = 0.002 * W;
+  for (let s = 0; s < c.length; s += dash + gap) for (const side of [-1, 1]) for (let i = 0; i < 3; i++) {
+    const a = s + dash * i / 3, b = s + dash * (i + 1) / 3, ta = c.tangent(a), tb = c.tangent(b), na = [-ta[1], ta[0]], nb = [-tb[1], tb[0]];
+    const ca = c.point(a), cb = c.point(b), k = side * 1.3 * W, base = pos.length / 3;
+    for (const [q0, n, o] of [[ca, na, k - half], [cb, nb, k - half], [cb, nb, k + half], [ca, na, k + half]]) pos.push(q0[0] + n[0] * o, z, -(q0[1] + n[1] * o));
+    idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+  const dg = new THREE.BufferGeometry();
+  dg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); dg.setIndex(idx);
+  const dashes = new THREE.Mesh(dg, new THREE.MeshBasicMaterial({ color: new THREE.Color(red[0] * 1.3, red[1] * 1.3, red[2] * 1.3), side: THREE.DoubleSide }));
+  // black and red slanted slabs standing about, clear of the machine's way
+  let seed = 7;
+  const rnd = (lo, hi) => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return lo + (hi - lo) * seed / 4294967296; };
+  const box = new THREE.BoxGeometry(1, 1, 1), slabs = new THREE.Group();
+  const dim = new THREE.MeshBasicMaterial({ color: new THREE.Color(red[0] * 1.2, red[1] * 1.2, red[2] * 1.2) }), black = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.01, 0.01, 0.01), roughness: 0.4 });
+  const bx = c.extent()[0] + 14 * W, by = c.extent()[1] + 14 * W;
+  for (let t = 0, placed = 0; t < 2000 && placed < 140; t++) {
+    const p = [rnd(-bx, bx), rnd(-by, by)];
+    if (c.nearest(p).dist < 3 * W) continue;
+    const h = rnd(1.5, 7) * W, wd = rnd(0.4, 1.3) * W;
+    const m = new THREE.Mesh(box, placed % 3 === 0 ? dim : black);
+    m.scale.set(wd, h, 0.15 * W); m.position.copy(P(p, h / 2 - 0.2 * W)); m.rotation.set(rnd(-14, 14) * Math.PI / 180, rnd(0, Math.PI), 0, 'YXZ');
+    slabs.add(m); placed++;
+  }
+  const world = new THREE.Group(); world.quaternion.copy(Z_UP);
+  for (const [, node] of parts) world.add(node);
+  const spot = new THREE.SpotLight(new THREE.Color(1, 0.95, 0.88), 1, 0, 30 * Math.PI / 180, 0.5, 2);
+  spot.castShadow = true; spot.shadow.mapSize.set(1024, 1024); spot.shadow.bias = -0.0005;
+  const back = new THREE.PointLight(new THREE.Color(...red), 1, 0, 2);
+  demoScene.fog = new THREE.FogExp2(new THREE.Color(0.02, 0.004, 0.006), 0.03 / (W / 1.2));
+  demoScene.add(floor, dashes, slabs, world, spot, spot.target, back, new THREE.HemisphereLight(0xffffff, 0x200408, 0.06));
+  demo = { race: R, parts: [parts], spot, back, time: 0, pos: null, rawPrev: null, vel: [0, 0, 0], dir: null };
+}
+function demoFrame(dt) {
+  const D = demo, R = D.race, r = R.racers[0];
+  const alpha = R.tick(dt);
+  R.events.length = 0; // no sounds
+  poseParts(R, D.parts, alpha);
+  D.time += dt;
+  // Follow a smoothed position and heading, so the machine's own lurches and wobbles play out
+  // in the frame instead of shaking the camera.
+  const raw = [r.prevRoot[0] + (r.curRoot[0] - r.prevRoot[0]) * alpha, r.prevRoot[1] + (r.curRoot[1] - r.prevRoot[1]) * alpha, 0.3 * r.bodyLength];
+  const kPos = 1 - Math.exp(-1.0 * dt), kVel = 1 - Math.exp(-0.8 * dt), kDir = 1 - Math.exp(-1.2 * dt);
+  if (!D.pos || dt <= 0) { D.pos = raw.slice(); D.rawPrev = raw.slice(); }
+  else for (let i = 0; i < 3; i++) {
+    const v = (raw[i] - D.rawPrev[i]) / dt;
+    D.rawPrev[i] = raw[i];
+    D.vel[i] += (v - D.vel[i]) * kVel;
+    D.pos[i] += D.vel[i] * dt;
+    D.pos[i] += (raw[i] - D.pos[i]) * kPos;
+  }
+  const want = R.course.tangent(r.progress);
+  if (!D.dir) D.dir = want.slice();
+  else { const x = D.dir[0] + (want[0] - D.dir[0]) * kDir, y = D.dir[1] + (want[1] - D.dir[1]) * kDir, n = Math.hypot(x, y) || 1; D.dir = [x / n, y / n]; }
+  const az = Math.atan2(D.dir[1], D.dir[0]) + Math.PI + 38 * Math.PI / 180 * Math.sin(0.16 * D.time); // the camera looks back at the machine
+  const el = -11 * Math.PI / 180;
+  const look = [Math.cos(el) * Math.cos(az), Math.cos(el) * Math.sin(az), Math.sin(el)], right = [Math.sin(az), -Math.cos(az), 0];
+  const dist = 0.65 * 9.0 * r.bodyLength; // the whole machine in frame
+  const eye = D.pos.map((v, i) => v - look[i] * dist - right[i] * 0.32 * dist); // kept right of centre
+  camera.position.set(eye[0], eye[2], -eye[1]);
+  camera.lookAt(eye[0] + look[0], eye[2] + look[2], -(eye[1] + look[1]));
+  camera.near = Math.max(0.01, 0.02 * r.bodyLength); camera.far = 2000;
+  setFovH(FOV_H);
+  // the showroom's lights, carried along: a white spot from above, red behind
+  const T3 = (p) => new THREE.Vector3(p[0], p[2], -p[1]);
+  const sp = [D.pos[0] + D.dir[0] * 0.3 * dist, D.pos[1] + D.dir[1] * 0.3 * dist, D.pos[2] + 1.1 * dist];
+  const sd = Math.hypot(0.3 * dist, 1.1 * dist);
+  D.spot.position.copy(T3(sp)); D.spot.target.position.copy(T3(D.pos)); D.spot.intensity = 2.2 * sd * sd; D.spot.distance = 2.5 * sd;
+  D.spot.shadow.camera.near = 0.2 * sd; D.spot.shadow.camera.far = 2.5 * sd;
+  const bd = 0.6 * dist;
+  D.back.position.copy(T3([D.pos[0] - D.dir[0] * bd, D.pos[1] - D.dir[1] * bd, D.pos[2] + 0.35 * dist])); D.back.intensity = 3.2 * bd * bd; D.back.distance = 3.5 * bd;
+}
+
+// -- title --------------------------------------------------------------------------------
+// One button: on to the entry select. (The desktop game's other modes need a pad or a second window.)
+{
+  const L = [['W', '#000', '#fff', 150, -8, 0], ['E', '#fff', '#000', 118, 7, 22], ['I', 'var(--red)', '#fff', 160, -3, -10], ['R', '#000', 'var(--red)', 128, 10, 14], ['D', '#fff', 'var(--red)', 146, -6, -4]];
+  $('logo').innerHTML = L.map(([c, bg, fg, size, rot, dy]) => `<i style="background:${bg};color:${fg};font-size:calc(${size * 0.8} * var(--u));transform:rotate(${rot}deg) translateY(calc(${dy * 0.8} * var(--u)))">${c}</i>`).join('') + '<span class="gp">GP</span>';
+  $('menu').innerHTML = `<div class="it on click"><span class="en">START</span><span class="ja">${T.start}</span></div>`;
+  q('#menu .it').addEventListener('click', () => press('Space'));
+  legend($('tkeys'), [['Space', T.confirm, 'Space']]);
+  q('#title .tag span').textContent = T.tagline;
+  q('#sound span').textContent = T.sound;
+  q('#select .sub span').textContent = T.pick(MAX_RACERS);
+  T.spec.forEach((t, i) => { $(`sl${i}`).textContent = t; });
+  q('#skip span').textContent = `Space  ${T.skip}`;
+  q('#final span').textContent = T.lastLap;
+  q('#results h1 span').textContent = T.results;
+}
+function showTitle() {
+  show('title');
+  playBgm('menu');
+  renderPass.scene = stage;
+  // a machine that steers well shows off on the title
+  const good = ['ph_cabinet', 'sf_ender3', 'ph_binoculars', 'ph_toolchest', 'ph_vice', 'ph_microscope', 'sf_turntable', 'ph_laptop'];
+  const pool = index.map((e, i) => (good.includes(e.machine) ? i : -1)).filter((i) => i >= 0);
+  featured = pool.length ? pool[Math.floor(Math.random() * pool.length)] : 0;
+  const e = index[featured];
+  q('#feat .name').textContent = e.name; q('#feat .ja span').textContent = e.name_ja; q('#feat .nick span').textContent = e.nick;
+  q('#feat .st').textContent = T.stats(e);
+  stageCam.init = false;
+  loadAround(featured);
+  startDemo(e).catch((x) => { err.textContent = `${e.machine}: ${x}`; }); // until it is ready the showroom stands in
+}
+function titleFrame() {
+  if (pressed('Space')) { playSe('confirm'); endDemo(); focus = featured; stageCam.init = false; showSelect(); }
+}
+
+// -- entry select -------------------------------------------------------------------------
+const COURSES = ['circuit', 'oval', 'straight'];
+function selectLegend() {
+  legend($('skeys'), [['←', '', 'ArrowLeft'], ['→', T.machine, 'ArrowRight'], ['Space', T.addRemove, 'Space'], ['G', T.startRace, 'Start'], ['R', T.clearAll, 'KeyR'],
+    ['C', `${T.course}: ${T.courses[course]}`, 'KeyC'], ['B', T.back, 'Back']]);
+}
+function stamp(text) {
+  const el = $('stamp');
+  el.firstChild.textContent = text;
+  el.classList.remove('go'); void el.offsetWidth; el.classList.add('go');
+}
+const maxSpeed = index.reduce((m, e) => Math.max(m, e.speed), 1e-3);
+function refreshSelect() {
+  const e = index[focus];
+  q('#num .a').textContent = String(focus + 1).padStart(2, '0'); q('#num .b').textContent = '/' + String(index.length).padStart(2, '0');
+  q('#picked .h').textContent = `ENTRY  ${picked.length} / ${MAX_RACERS}`;
+  q('#picked .l').innerHTML = picked.map((n) => `<span>${index.find((x) => x.machine === n).name}</span>`).join(''); // three columns of up to four
+  $('sp0').textContent = `${e.speed.toFixed(2)} m/s`; $('sp1').textContent = `${e.body_length.toFixed(2)} m`;
+  $('sp2').textContent = `${e.mass.toFixed(2)} kg`; $('sp3').textContent = String(e.joints);
+  [e.speed / maxSpeed, e.body_length / 1.6, Math.log(1 + e.mass) / Math.log(61), e.joints / 8].forEach((f, i) => { $(`sb${i}`).style.width = `${(100 * Math.min(1, Math.max(0.02, f))).toFixed(1)}%`; });
+  q('#plate .name').textContent = e.name; q('#plate .ja span').textContent = e.name_ja; q('#plate .nick span').textContent = e.nick;
+}
+// The select screen's moves (SWgpMenu::BuildSelectOverlay): on every turn of the ring the
+// number pops, the name plate slides in from the left and the spec card from the right.
+let selShown = -1, selSince = 0;
+function selectAnim() {
+  const now = performance.now() / 1000, ease = (t) => 1 - (1 - Math.min(1, Math.max(0, t))) ** 3;
+  if (focus !== selShown) { selShown = focus; selSince = now; }
+  const t = now - selSince, U = (v) => `calc(${v.toFixed(2)} * var(--u))`;
+  q('#num .a').style.transform = `scale(${(1 + 0.35 * (1 - ease(t / 0.25))).toFixed(3)})`;
+  $('plate').style.transform = `translateX(${U(-900 * (1 - ease(t / 0.28)))}) rotate(-4deg)`;
+  $('spec').style.transform = `translateX(${U(520 * (1 - ease((t - 0.05) / 0.3)))})`;
+  const loaded = slots.reduce((a, s) => a + (s.state === 2 ? 1 : 0), 0);
+  $('nowload').hidden = loaded === slots.length;
+  if (loaded < slots.length) q('#nowload span').textContent = `NOW LOADING${'.'.repeat(Math.floor(now * 3) % 4)}  ${loaded} / ${slots.length}`;
+  $('focusload').hidden = slots[focus].state === 2;
+  $('focusload').style.transform = `rotate(-8deg) skewX(-14deg) scale(${(1 + 0.06 * Math.sin(now * 8)).toFixed(3)})`;
+}
+function showSelect() {
+  $('stamp').classList.remove('go'); // not the last visit's stamp again
+  selShown = -1;
+  show('select');
+  playBgm('menu');
+  renderPass.scene = stage;
+  selectLegend(); refreshSelect(); loadAround(focus);
+}
+let starting = false;
+function selectFrame() {
+  if (starting) return;
+  const n = index.length;
+  if (pressed('ArrowRight') || pressed('KeyD')) { focus = (focus + 1) % n; playSe('cursor'); refreshSelect(); loadAround(focus); }
+  if (pressed('ArrowLeft') || pressed('KeyA')) { focus = (focus + n - 1) % n; playSe('cursor'); refreshSelect(); loadAround(focus); }
+  if (pressed('Space')) {
+    const name = index[focus].machine, at = picked.indexOf(name);
+    if (at >= 0) { picked.splice(at, 1); stamp('CANCEL'); playSe('cursor'); }
+    else if (picked.length >= MAX_RACERS) { stamp('FULL!'); playSe('cursor'); }
+    else { picked.push(name); stamp('ENTRY!'); playSe('confirm'); }
+    refreshSelect();
+  }
+  if (pressed('KeyR') || pressed('Minus')) { picked.length = 0; stamp('CLEAR!'); playSe('cursor'); refreshSelect(); }
+  if (pressed('KeyC')) { course = COURSES[(COURSES.indexOf(course) + 1) % COURSES.length]; playSe('cursor'); selectLegend(); }
+  if (pressed('Start')) {
+    if (!picked.length) { stamp('NO ENTRY'); playSe('cursor'); }
+    else { stamp('DECIDED!!'); playSe('confirm'); startRace(picked.slice()); }
+  }
+  if (pressed('Back')) { playSe('cursor'); showTitle(); }
+}
+
+// -- race ---------------------------------------------------------------------------------
+let race = null, watch = null, raceParts = [], raceLights = null, introSound = null, lastNames = [];
+let finalLapAt = -1, goAt = -1, winner = -1, finishAt = -1, plateKey = -3, plateSince = 0, uiTime = 0, miniPath = null, resAt = 0;
+function clearRace() {
+  introSound?.end(0.3); introSound = null;
+  if (race) race.dispose();
+  race = null; watch = null; raceParts = [];
+  for (const o of [...raceScene.children]) { raceScene.remove(o); disposeTree(o); }
+}
+async function startRace(names) {
+  starting = true;
+  lastNames = names;
+  const defs = await Promise.all(names.map(loadDef));
+  const parts = await Promise.all(defs.map(makeParts));
+  clearRace();
+  race = new Race(mujoco, defs, course);
+  watch = new WatchCamera(race);
+  const track = buildTrack(race, texLoader);
+  const scenery = buildScenery(race, track.dims, texLoader);
+  raceLights = buildLights(race, track.dims, scenery, raceScene);
+  const raceWorld = new THREE.Group(); raceWorld.quaternion.copy(Z_UP);
+  for (const p of parts) for (const [, node] of p) raceWorld.add(node);
+  raceParts = parts;
+  // the floodlights' pools on the ground, between them dimmer and cooler
+  const { texture, mx, my } = scenery.pools, { ex, ey } = track.dims;
+  texture.repeat.set(ex / mx, ey / my); texture.offset.set(0.5 - ex / (2 * mx), 0.5 - ey / (2 * my));
+  const pools = new THREE.Mesh(new THREE.PlaneGeometry(2 * ex, 2 * ey), new THREE.MeshBasicMaterial({ map: texture, blending: THREE.MultiplyBlending, premultipliedAlpha: true, depthWrite: false, toneMapped: false, fog: false }));
+  pools.rotation.x = -Math.PI / 2; pools.position.y = track.dims.z0 * 8; pools.renderOrder = 2;
+  raceScene.add(track.group, scenery.group, raceLights.group, raceWorld, pools);
+  // minimap: the course outline, fitted to its panel
+  const c = race.course, pts = [];
+  for (let i = 0; i <= 240; i++) pts.push(c.point(c.length * i / 240));
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const p of pts) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
+  const sc = Math.min((532 - 110) / Math.max(x1 - x0, 1e-6), (412 - 110) / Math.max(y1 - y0, 1e-6));
+  miniPath = { pts, to: (p) => [266 + (p[0] - (x0 + x1) / 2) * sc, 206 - (p[1] - (y0 + y1) / 2) * sc] };
+  finalLapAt = -1; goAt = -1; winner = -1; finishAt = -1; plateKey = -3; plateSince = 0; uiTime = 0;
+  introSound = new IntroSound();
+  playBgm(null); // the intro has its own sounds; the race music comes in as the camera leaves the last machine
+  renderPass.scene = raceScene;
+  show('race');
+  starting = false;
+}
+const clock = (t) => { const m = Math.floor(t / 60); return `${m}:${(t - 60 * m).toFixed(2).padStart(5, '0')}`; };
+const ordinal = (n) => (n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th');
+const fwd = new THREE.Vector3();
+function raceFrame(dt) {
+  if (pressed('Back')) { playSe('cursor'); clearRace(); showTitle(); return; }
+  if (race.phase === 'countdown' && race.intro && pressed('Space')) race.skipIntro();
+  if (race.phase !== 'countdown' || !race.intro) watch.input(dt, keys, pressed);
+  const alpha = race.tick(dt);
+  uiTime += dt;
+  for (const ev of race.events.splice(0)) {
+    if (ev.startsWith('count')) playSe('count');
+    else if (ev === 'go') { playSe('go'); goAt = uiTime; }
+    else if (ev === 'music') playBgm('race');
+    else if (ev === 'introEnd') introSound?.end(1.8);
+    else if (ev === 'cheer') { playSe('cheer_b', 0.75); playSe('cheer_a', 0.7); winner = race.racerAtRank(1); }
+    else if (ev === 'done') { showResults(); }
+  }
+  if (race.intro && race.phase === 'countdown') introSound?.update(race.introTime, race.racers.length * INTRO_SHOT);
+  poseParts(race, raceParts, alpha);
+  watch.update(dt, alpha);
+  aimCamera();
+  if (screen === 'race') raceUi();
+}
+function aimCamera() {
+  camera.position.copy(watch.pos); camera.quaternion.copy(watch.quat);
+  camera.near = Math.max(0.01, 0.02 * race.maxBl);
+  camera.far = Math.hypot(race.course.extent()[0], race.course.extent()[1]) * 2 + 400;
+  setFovH(FOV_H);
+  // the key light's shadow follows what the camera looks at
+  fwd.set(0, 0, -1).applyQuaternion(camera.quaternion);
+  const reach = fwd.y < -0.02 ? Math.min(camera.position.y / -fwd.y, 60 * race.maxBl + 10) : 10 * race.maxBl + 3;
+  raceLights.follow(camera.position.clone().addScaledVector(fwd, reach).setY(0), Math.max(0.9 * reach, 4 * race.maxBl), camera.position.y);
+}
+const mini = q('#mini canvas').getContext('2d');
+function raceUi() {
+  const R = race, n = R.racers.length, intro = R.phase === 'countdown' && R.intro, running = R.phase !== 'countdown';
+  const c = R.course;
+  // intro: who this is
+  const ii = intro ? R.introIndex() : -1;
+  $('intro').hidden = ii < 0; $('skip').hidden = ii < 0;
+  if (ii >= 0) { const d = R.racers[ii].def; q('#intro .name').textContent = d.name; q('#intro .ja span').textContent = d.name_ja; q('#intro .nick span').textContent = d.nick; }
+  // Animations as SWgpRaceOverlay.cpp. Lengths are in design units (1600 x 900).
+  const U = (v) => `calc(${v.toFixed(2)} * var(--u))`, ease = (t) => 1 - (1 - Math.min(1, Math.max(0, t))) ** 3;
+  const hud = running && (R.leaderPicked || R.raceTime >= WATCH_START_HOLD); // not during the start shot
+  // countdown and GO: a band across the screen, the number popping in on it; a white flash on GO
+  let text = '', age = 10;
+  if (R.phase === 'countdown' && !R.intro) { text = R.countdown > 3 ? 'READY?' : String(Math.max(1, Math.ceil(R.countdown))); if (R.countdown <= 3) age = 1 - (R.countdown - Math.floor(R.countdown)); }
+  else if (R.phase === 'running' && R.raceTime < 1.1) { text = 'GO!!'; age = R.raceTime; }
+  const b = $('banner');
+  b.hidden = !text;
+  b.classList.toggle('go', text === 'GO!!');
+  b.firstChild.textContent = text;
+  b.firstChild.style.transform = `skewX(-14deg) scale(${(1 + 1.2 * (1 - ease(age / 0.2))).toFixed(3)})`;
+  const ga = goAt >= 0 ? uiTime - goAt : 10;
+  $('flash').hidden = ga >= 0.3;
+  $('flash').style.opacity = String(0.7 * (1 - ga / 0.3));
+  // FINAL LAP: in from the right, hold, out to the left; the band and the line lag behind the words
+  const lead = R.racers.reduce((a, r) => Math.max(a, r.laps), 0);
+  if (finalLapAt < 0 && !c.straight && R.totalLaps > 1 && lead === R.totalLaps - 1) finalLapAt = uiTime;
+  const fa = finalLapAt >= 0 ? uiTime - finalLapAt : -1, fin = $('final');
+  fin.hidden = !(fa >= 0 && fa < 2.4);
+  if (!fin.hidden) {
+    const m = 2000 * (1 - ease(fa / 0.25)) - (fa > 2.15 ? 2000 * ease((fa - 2.15) / 0.25) : 0);
+    fin.children[0].style.transform = `translateX(${U(m * 0.8)}) rotate(-5deg) scale(1.2)`;
+    fin.children[1].style.transform = `translateX(${U(m * 0.6)}) rotate(-5deg) scale(1.2)`;
+    fin.children[2].style.transform = `translateX(${U(m)}) rotate(-5deg) skewX(-16.7deg) scale(${(1 + 0.04 * Math.sin(fa * 14)).toFixed(3)})`;
+  }
+  // FINISH: a red band snapping open, chequers running past above and below, the word slamming in
+  if (winner >= 0 && finishAt < 0) finishAt = uiTime;
+  const wa = finishAt >= 0 ? uiTime - finishAt : -1, fi = $('finish');
+  fi.hidden = !(wa >= 0 && wa < 3.2);
+  if (!fi.hidden) {
+    q('#finish .txt div span').textContent = T.winner(R.racers[winner].def);
+    fi.children[0].style.transform = `rotate(-5deg) scale(${(1.2 * ease(wa / 0.18)).toFixed(3)})`;
+    fi.children[1].style.transform = `translateX(${U((wa * 160) % 80)}) rotate(-5deg)`;
+    fi.children[2].style.transform = `translateX(${U(-((wa * 160) % 80))}) rotate(-5deg)`;
+    fi.children[3].style.transform = `rotate(-5deg) skewX(-16.7deg) scale(${(1 + 2 * (1 - ease(wa / 0.16))).toFixed(3)})`;
+  }
+  // the plate slides in again on each intro shot and each switch of machine
+  const key = ii >= 0 ? 1000 + ii : !hud ? -2 : R.followIndex;
+  if (key !== plateKey) { plateKey = key; plateSince = uiTime; }
+  const px = `translateX(${U(-900 * (1 - ease((uiTime - plateSince) / 0.3)))}) rotate(-4.2deg)`;
+  $('intro').style.transform = px; $('follow').style.transform = px;
+  // lap and time, standings
+  for (const id of ['lapbox', 'stand', 'camlab']) $(id).hidden = !hud;
+  // the board slides in from off the left edge, a line at a time from the top, fast then settling
+  const slide = (line) => U(-800 * (1 - Math.min(1, Math.max(0, (R.raceTime - WATCH_START_HOLD - 0.06 * line) / 0.45))) ** 5);
+  $('mini').hidden = intro;
+  if (hud) {
+    $('lapbox').style.transform = `translateX(${slide(0)}) rotate(-4.2deg)`;
+    q('#lapbox .lap span').textContent = c.straight ? 'DRAG' : `LAP ${Math.min(lead + 1, R.totalLaps)}/${R.totalLaps}`;
+    q('#lapbox .time span').textContent = clock(R.raceTime);
+    const order = R.racers.map((r, i) => i).sort((a, b2) => R.rankOf(a) - R.rankOf(b2));
+    const st = $('stand'); st.classList.toggle('wide', n >= 10); // room for "10"-"12"
+    while (st.children.length < n) { const d = document.createElement('div'); d.className = 'row'; d.innerHTML = '<span class="n"></span><div class="b"><span class="nm"></span><span class="sp"></span></div>'; st.appendChild(d); }
+    while (st.children.length > n) st.lastChild.remove();
+    order.forEach((i, k) => {
+      const r = R.racers[i], row = st.children[k];
+      row.style.setProperty('--i', k); row.style.transform = `translateX(${slide(k + 1)})`;
+      row.classList.toggle('f', !watch.free && i === R.followIndex);
+      row.children[0].textContent = String(k + 1);
+      row.children[1].children[0].textContent = r.def.name;
+      row.children[1].children[1].textContent = r.finished ? `${r.finishTime.toFixed(2)} s` : `${Math.hypot(r.vel[0], r.vel[1]).toFixed(2)} m/s`;
+    });
+    q('#camlab .mode span').textContent = watch.free ? 'FREE CAM' : 'FOCUS CAM';
+    q('#camlab .leg span').textContent = watch.free ? T.free : T.focus;
+  }
+  // the machine in focus
+  const showFollow = hud && !watch.free;
+  $('follow').hidden = !showFollow;
+  if (showFollow) {
+    const r = R.racers[R.followIndex], rank = R.rankOf(R.followIndex);
+    q('#follow .rank').textContent = String(rank); q('#follow .suf').textContent = ordinal(rank);
+    q("#follow .suf").style.left = `calc(${rank >= 10 ? 216 : 150} * var(--u))`;
+    const nm = q('#follow .name');
+    nm.textContent = r.def.name; nm.style.left = `calc(${rank >= 10 ? 266 : 196} * var(--u))`;
+    nm.style.transform = r.def.name.length > 10 ? `scaleX(${10 / r.def.name.length})` : '';
+    q('#follow .ja span').textContent = r.def.name_ja;
+    q('#follow .sp').textContent = `${Math.hypot(r.vel[0], r.vel[1]).toFixed(2)} m/s`;
+    q('#follow .lp').textContent = r.finished ? 'FINISH' : c.straight ? `${(100 * Math.min(1, Math.max(0, r.progress / c.length))).toFixed(0)}%` : `LAP ${Math.min(r.laps + 1, R.totalLaps)}/${R.totalLaps}`;
+  }
+  // minimap
+  if (!intro && miniPath) {
+    const g = mini, to = miniPath.to;
+    g.clearRect(0, 0, 532, 412);
+    g.lineJoin = g.lineCap = 'round';
+    for (const [w, col] of [[26, 'rgba(0,0,0,.55)'], [17, '#fff'], [9, '#3a3a40']]) {
+      g.beginPath(); miniPath.pts.forEach((p, i) => { const [x, y] = to(p); if (i) g.lineTo(x, y); else g.moveTo(x, y); });
+      g.lineWidth = w; g.strokeStyle = col; g.stroke();
+    }
+    const s0 = to(c.point(0)), tg = c.tangent(0);
+    g.beginPath(); g.moveTo(s0[0] - tg[1] * 20, s0[1] - tg[0] * 20); g.lineTo(s0[0] + tg[1] * 20, s0[1] + tg[0] * 20); g.lineWidth = 5; g.strokeStyle = '#f0283c'; g.stroke();
+    const order = R.racers.map((r, i) => i).sort((a, b2) => R.rankOf(b2) - R.rankOf(a)); // the leader on top
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = 'bold 22px Mplus';
+    for (const i of order) {
+      const [x, y] = to(R.racers[i].pos), f = !watch.free && i === R.followIndex && running;
+      g.beginPath(); g.arc(x, y, 14, 0, 2 * Math.PI); g.fillStyle = f ? '#f0283c' : '#fff'; g.fill(); g.lineWidth = 3; g.strokeStyle = '#000'; g.stroke();
+      g.fillStyle = f ? '#fff' : '#000'; g.fillText(String(R.rankOf(i)), x, y + 1);
+    }
+  }
+}
+
+// -- results ------------------------------------------------------------------------------
+function showResults() {
+  const res = race.results();
+  $('reslist').innerHTML = res.map((r, k) => `<div class="r">${k + 1}.  ${r.def.name}      ${r.finished ? clock(r.time) : T.dnf(r.laps)}      ${T.best} ${r.bestLap > 0 ? clock(r.bestLap) : '-'}</div>`).join('');
+  $('resbtn').innerHTML = `<div class="btn click"><span>${T.again}</span></div><div class="btn click"><span>${T.menu}</span></div>`;
+  [...$('resbtn').children].forEach((el, i) => el.addEventListener('click', () => { resAt = i; press('Space'); }));
+  resAt = 0;
+  show('results');
+  playBgm('menu');
+}
+function resultsFrame(dt) {
+  // the race stays on screen behind the list, the camera still on it
+  watch.update(dt, 1); aimCamera();
+  if (pressed('ArrowLeft') || pressed('ArrowRight') || pressed('ArrowUp') || pressed('ArrowDown')) { resAt = 1 - resAt; playSe('cursor'); }
+  [...$('resbtn').children].forEach((el, i) => el.classList.toggle('on', i === resAt));
+  if (pressed('Space')) {
+    playSe('confirm');
+    if (resAt === 0) { show('loadscr'); startRace(lastNames); } else { clearRace(); showTitle(); }
+  } else if (pressed('Back')) { playSe('cursor'); clearRace(); showTitle(); }
+}
+
+// -- loop ---------------------------------------------------------------------------------
+// ?fps: frames a second, where the time goes (update = physics, policies and UI; draw = the
+// render calls as the CPU sees them) and what is drawn, top centre.
+const perf = new URLSearchParams(location.search).has('fps') ? { el: document.createElement('div'), n: 0, t: 0, up: 0, draw: 0, worst: 0 } : null;
+if (perf) { perf.el.id = 'perf'; perf.el.style.cssText = 'position:fixed;left:50%;top:0;transform:translateX(-50%);background:#000c;color:#0f0;font:14px monospace;padding:2px 8px;z-index:99;white-space:pre'; document.body.appendChild(perf.el); renderer.info.autoReset = false; }
+let last = performance.now(), slowN = 0, slowT = 0, slowRuns = 0;
 function frame(now) {
-  requestAnimationFrame(frame);
-  const elapsed = Math.min((now - last) / 1000, 0.1); // never more than 5 steps of catch-up
-  last = now;
-  if (!racers.length) { renderer.render(scene, camera); return; }
-  acc += elapsed;
+  const dt = Math.min((now - last) / 1000, 0.1), raw = now - last; last = now;
+  // under 45 frames a second for two seconds running: draw fewer pixels (down to 0.6 of a CSS pixel)
+  // (counted by frames over 20 ms, not by the average: machines loading in make a few very
+  // long frames, which says nothing about how fast the scene draws)
+  if (screen !== 'loadscr') { slowN++; if (raw > 20) slowT++; }
+  if (slowN >= 60) {
+    slowRuns = slowT > 0.6 * slowN ? slowRuns + 1 : 0;
+    slowN = 0; slowT = 0;
+    if (slowRuns >= 2 && pixelRatio > 0.6) { pixelRatio = Math.max(0.6, Math.min(pixelRatio, renderer.getPixelRatio()) * 0.8); slowRuns = 0; resize(); }
+  }
   const t0 = performance.now();
-  while (acc >= DT) {
-    for (const r of racers) stepRacer(r);
-    acc -= DT; simTime += DT;
+  if (screen === 'title') titleFrame();
+  else if (screen === 'select') selectFrame();
+  else if (screen === 'race' && race) raceFrame(dt);
+  else if (screen === 'results' && race) resultsFrame(dt);
+  if (screen === 'title' && demo) { renderPass.scene = demoScene; demoFrame(dt); }
+  else if (screen === 'title' || screen === 'select') stageFrame(dt, screen === 'title');
+  if (screen === 'select') selectAnim();
+  pressedNow.clear();
+  tickAudio();
+  const t1 = performance.now();
+  if (perf) renderer.info.reset();
+  const atRace = renderPass.scene === raceScene;
+  lens.uniforms.grain.value = atRace ? 0.12 : 0; lens.uniforms.flare.value = atRace ? 0.5 : 0; lens.uniforms.time.value = now / 1000;
+  composer.render();
+  if (perf) {
+    const t2 = performance.now();
+    perf.n++; perf.t += raw; perf.up += t1 - t0; perf.draw += t2 - t1; perf.worst = Math.max(perf.worst, raw);
+    if (perf.t >= 1000) {
+      const i = renderer.info, sz = renderer.getDrawingBufferSize(new THREE.Vector2());
+      perf.el.textContent = `fps ${(1000 * perf.n / perf.t).toFixed(1)} worst ${perf.worst.toFixed(0)}ms update ${(perf.up / perf.n).toFixed(2)}ms draw ${(perf.draw / perf.n).toFixed(2)}ms calls ${i.render.calls} tris ${i.render.triangles} buf ${sz.x}x${sz.y} ${screen}`;
+      perf.n = 0; perf.t = 0; perf.up = 0; perf.draw = 0; perf.worst = 0;
+    }
   }
-  simMs += 0.1 * (performance.now() - t0 - simMs);
-  for (const r of racers) sync(r);
-
-  const f = racers[Math.min(focus, racers.length - 1)], q = f.m.data.qpos;
-  const move = toThree(q[0], q[1], q[2]).sub(look).multiplyScalar(0.08); // smooth follow, like the game's focus cam
-  look.add(move); camera.position.add(move);
-  controls.target.copy(look);
-  controls.update();
-  renderer.render(scene, camera);
-
-  if (frames++ % 10 === 0) {
-    const order = [...racers].sort((a, b) => b.dist - a.dist);
-    rows.innerHTML = order.map((r, i) => `<tr class="${r === f ? 'focus' : ''}"><td>${i + 1}</td><td>${r.def.name}</td>`
-      + `<td class="n">${r.speed.toFixed(2)} m/s</td><td class="n">${Math.max(0, r.dist).toFixed(1)} m</td></tr>`).join('');
-    stat.textContent = `t ${simTime.toFixed(1)} s   physics ${simMs.toFixed(2)} ms/frame   rollbacks ${racers.reduce((s, r) => s + r.m.rollbacks, 0)}`;
-    who.querySelector('.en').textContent = `${order.indexOf(f) + 1}  ${f.def.name}`;
-    who.querySelector('.ja').textContent = `${f.def.name_ja} — ${f.def.nick}   ${f.speed.toFixed(2)} m/s`;
-  }
+  requestAnimationFrame(frame);
 }
-window.wgp = { get racers() { return racers; }, get simTime() { return simTime; } }; // for checks from the console
+window.wgp = { get race() { return race; }, get watch() { return watch; }, get screen() { return screen; }, press, picked, index };
+showTitle();
 requestAnimationFrame(frame);
