@@ -7,3 +7,4 @@ DerivedDataCache/
 *.slnx
 *.VC.db
 __pycache__/
+Dist/

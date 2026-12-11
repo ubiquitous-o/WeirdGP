@@ -33,6 +33,42 @@
 #include "UnrealClient.h"
 #include "Widgets/SWeakWidget.h"
 
+#if PLATFORM_WINDOWS
+#include "Windows/AllowWindowsPlatformTypes.h"
+#include <imm.h>
+#include "Windows/HideWindowsPlatformTypes.h"
+#pragma comment(lib, "imm32.lib")
+#endif
+
+namespace
+{
+	// The game has no text entry, and with a Japanese (or other) IME switched on the letter
+	// keys go to the IME instead of the game (C, Z, X, WASD... do nothing; arrows and Enter
+	// still work). Detach the IME from the game window. Not in the editor (PIE shares its window).
+	void DisableIme()
+	{
+#if PLATFORM_WINDOWS
+		if (GIsEditor || !GEngine || !GEngine->GameViewport)
+		{
+			UE_LOG(LogWgp, Display, TEXT("ime: left alone (editor or no viewport)"));
+			return;
+		}
+		const TSharedPtr<SWindow> Win = GEngine->GameViewport->GetWindow();
+		const TSharedPtr<FGenericWindow> Native = Win.IsValid() ? Win->GetNativeWindow() : nullptr;
+		if (HWND Hwnd = Native.IsValid() ? static_cast<HWND>(Native->GetOSWindowHandle()) : nullptr)
+		{
+			const bool bOk = ::ImmAssociateContextEx(Hwnd, nullptr, IACE_CHILDREN) != 0;
+			::ImmAssociateContext(Hwnd, nullptr);
+			UE_LOG(LogWgp, Display, TEXT("ime: detached from the game window (%s)"), bOk ? TEXT("ok") : TEXT("failed"));
+		}
+		else
+		{
+			UE_LOG(LogWgp, Display, TEXT("ime: no game window"));
+		}
+#endif
+	}
+}
+
 namespace
 {
 	// -WgpAutoFollowAt=<s>: when the watch autotest takes watch_follow (later = into the race).
@@ -54,6 +90,9 @@ void AWgpGameMode::BeginPlay()
 {
 	Super::BeginPlay();
 	WgpFullscreen::Install();
+	// The game window is not up yet here: a moment later.
+	FTimerHandle ImeTimer;
+	GetWorldTimerManager().SetTimer(ImeTimer, FTimerDelegate::CreateLambda([]() { DisableIme(); }), 1.0f, false);
 	SpawnEnvironment();
 	ShowMenu();
 	PlayBgm(EBgm::Menu);
@@ -244,7 +283,16 @@ void AWgpGameMode::AutoStep()
 			}
 			else if (AutoStage == 203)
 			{
-				Race->DebugPad.bCamMode = true;  // to free camera, then fly forward and up
+				// To the free camera, then fly forward and up. -WgpAutoKeys: with the keyboard's C
+				// as a real key through Slate (released at stage 204), not the scripted pad.
+				if (FParse::Param(FCommandLine::Get(), TEXT("WgpAutoKeys")))
+				{
+					FSlateApplication::Get().ProcessKeyDownEvent(FKeyEvent(EKeys::C, FModifierKeysState(), 0, false, 'C', 'C'));
+				}
+				else
+				{
+					Race->DebugPad.bCamMode = true;
+				}
 			}
 			Next();
 		}
@@ -255,6 +303,11 @@ void AWgpGameMode::AutoStep()
 	case 204:
 		if (Race && InStage > 0.2)
 		{
+			if (FParse::Param(FCommandLine::Get(), TEXT("WgpAutoKeys")))
+			{
+				FSlateApplication::Get().ProcessKeyUpEvent(FKeyEvent(EKeys::C, FModifierKeysState(), 0, false, 'C', 'C'));
+				UE_LOG(LogWgp, Display, TEXT("autotest: key C -> free=%d"), Race->IsFreeCam() ? 1 : 0);
+			}
 			Race->DebugPad = FWgpPad();
 			Race->DebugPad.Move.Y = 1.0;
 			Race->DebugPad.Speed = 1.0;

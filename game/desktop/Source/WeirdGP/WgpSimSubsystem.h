@@ -9,11 +9,11 @@
 class FSocket;
 
 /**
- * Owns the Python sidecar (game/Sim/wgp_server.py: MuJoCo + policy, docs/unreal.md) and
+ * Owns the Python sidecar (game/desktop/Sim/wgp_server.py: MuJoCo + policy, docs/unreal.md) and
  * the TCP connection to it, and the garage web tool process.
  *
  * Command line:
- *   -WgpLab=<dir>     lab folder (default: <project>/../lab)
+ *   -WgpLab=<dir>     lab folder (default: <project>/../../lab)
  *   -WgpPort=<n>      sidecar port (default 8790)
  *   -WgpNoLaunch      do not start the sidecar; connect to one started by hand
  *   -WgpUv=<exe>      uv executable (default: uv on PATH)
@@ -59,6 +59,7 @@ private:
 	FString LabDir;
 	FString GameDir;
 	FString UvExe;
+	FString BundledPython;  // Runtime/python/python.exe of a distributed build, else empty
 	int32 Port = 8790;
 	bool bLaunch = true;
 

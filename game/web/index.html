@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Weird GP — web prototype</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #101014; color: #fff;
+    font: 14px/1.4 system-ui, "Segoe UI", "Hiragino Sans", "Yu Gothic UI", sans-serif; }
+  canvas { display: block; }
+  .panel { background: rgba(0, 0, 0, .66); }
+  #hud { position: fixed; left: 12px; top: 12px; padding: 10px 12px; border-left: 4px solid #e8283c; min-width: 240px; }
+  #hud b { font-size: 16px; letter-spacing: .04em; }
+  #hud table { border-collapse: collapse; margin-top: 6px; }
+  #hud td { padding: 1px 10px 1px 0; white-space: nowrap; }
+  #hud td.n { text-align: right; font-variant-numeric: tabular-nums; }
+  #hud tr.focus td { color: #ffd23c; }
+  #stat { opacity: .7; margin-top: 4px; font-size: 12px; }
+  #keys { position: fixed; right: 12px; top: 12px; padding: 8px 12px; }
+  #who { position: fixed; left: 0; bottom: 28px; padding: 10px 28px 10px 20px; border-bottom: 4px solid #e8283c; }
+  #who .en { font-size: 34px; font-weight: 800; font-style: italic; letter-spacing: .02em; }
+  #who .ja { opacity: .85; }
+  #err { position: fixed; left: 12px; bottom: 4px; color: #ff8080; white-space: pre-wrap; }
+  #select { position: fixed; inset: 0; background: rgba(12, 12, 16, .94); display: flex; flex-direction: column;
+    padding: 20px 28px; box-sizing: border-box; }
+  #select h1 { margin: 0; font-size: 34px; font-style: italic; font-weight: 800; }
+  #select h1 span { background: #e8283c; padding: 0 12px; }
+  #select .sub { margin: 6px 0 14px; opacity: .85; }
+  #grid { flex: 1; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+    gap: 8px; align-content: start; }
+  .card { border: 2px solid #3a3a44; background: #1b1b22; padding: 8px 10px; cursor: pointer; user-select: none; }
+  .card:hover, .card.cur { border-color: #fff; }
+  .card.on { border-color: #e8283c; background: #3a1218; }
+  .card .en { font-weight: 800; font-style: italic; font-size: 17px; }
+  .card .ja { font-size: 12px; opacity: .8; }
+  .card .sp { font-size: 12px; opacity: .7; font-variant-numeric: tabular-nums; }
+  #bar { display: flex; gap: 18px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
+  #bar button { font: inherit; font-weight: 800; font-style: italic; font-size: 20px; color: #fff; background: #e8283c;
+    border: 0; padding: 8px 28px; cursor: pointer; }
+  #bar button:disabled { background: #444; color: #888; cursor: default; }
+  #bar button.plain { background: #33333c; font-size: 14px; font-style: normal; padding: 8px 14px; }
+  kbd { background: #fff; color: #000; padding: 0 6px; font: inherit; font-weight: 700; }
+  [hidden] { display: none !important; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "./node_modules/three/build/three.module.js",
+  "three/addons/": "./node_modules/three/examples/jsm/",
+  "@mujoco/mujoco": "./node_modules/@mujoco/mujoco/mujoco.js"
+} }
+</script>
+</head>
+<body>
+<div id="hud" class="panel" hidden><b>WEIRD GP</b> web prototype<table id="rows"></table><div id="stat"></div></div>
+<div id="keys" class="panel" hidden><kbd>Z</kbd> <kbd>X</kbd> Switch Machine &nbsp; <kbd>Drag</kbd> Orbit &nbsp; <kbd>Wheel</kbd> Zoom &nbsp;
+  <kbd>R</kbd> Restart &nbsp; <kbd>G</kbd> Collision Shapes &nbsp; <kbd>Esc</kbd> Entry Select</div>
+<div id="who" class="panel" hidden><div class="en"></div><div class="ja"></div></div>
+<div id="select">
+  <h1><span>ENTRY SELECT</span></h1>
+  <div class="sub">Pick up to 12 machines. Every one of them learned to move by reinforcement learning, and runs its policy right here in your browser.</div>
+  <div id="grid"></div>
+  <div id="bar">
+    <button id="start" disabled>START</button>
+    <span id="count"></span>
+    <button class="plain" id="random">Random 8</button>
+    <button class="plain" id="clear">Clear All</button>
+    <span><kbd>Click</kbd> / <kbd>Arrows</kbd> + <kbd>Space</kbd> Add / Remove &nbsp; <kbd>Enter</kbd> Start Race &nbsp; <kbd>R</kbd> Clear All</span>
+  </div>
+</div>
+<div id="err"></div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>

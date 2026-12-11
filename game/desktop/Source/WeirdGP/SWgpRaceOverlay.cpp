@@ -312,7 +312,7 @@ void SWgpRaceOverlay::Construct(const FArguments& InArgs)
 			.RenderTransformPivot(FVector2D(0.5f, 0.5f)).RenderTransform(Xf(-4.f, -0.3f))
 			.Visibility_Lambda([R]() { const AWgpRace* X = R(); return X && X->GetIntroIndex() != INDEX_NONE ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
 			[
-				SNew(STextBlock).Font(Font(18)).ColorAndOpacity(White).Text(FText::FromString(TEXT("A / Enter  スキップ")))
+				SNew(STextBlock).Font(Font(18)).ColorAndOpacity(White).Text(FText::FromString(TEXT("A / Space  Skip")))
 			]
 		]
 		// Standings, top left (watching).
@@ -339,8 +339,20 @@ void SWgpRaceOverlay::Construct(const FArguments& InArgs)
 				SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(Black).Padding(FMargin(14.f, 2.f))
 				.RenderTransformPivot(FVector2D(0.5f, 0.5f)).RenderTransform(Xf(-4.f, -0.3f))
 				[
-					SNew(STextBlock).Font(Font(16)).ColorAndOpacity(White)
-					.Text(FText::FromString(WgpButtons::IsNintendo() ? TEXT("◀ ▶・L / R・Z / X  機体を切り替え     Y / C  視点を切り替え") : TEXT("◀ ▶・LB / RB・Z / X  機体を切り替え     Y / C  視点を切り替え")))
+					// Pad and keyboard keys for watching (WgpHUD's debug legend has the full list).
+					SNew(STextBlock).Font(Font(16)).ColorAndOpacity(White).Justification(ETextJustify::Right)
+					.Text(Txt([R]() {
+						const bool bN = WgpButtons::IsNintendo();
+						const AWgpRace* X = R();
+						if (X && X->IsFreeCam())
+						{
+							return FString::Printf(TEXT("L Stick / WASD  Move     R Stick / Arrows  Look     %s / E Q  Up, Down     A / Shift  Fast\n")
+							                       TEXT("Y / Space  Focus Camera     %s / Esc  Menu"), bN ? TEXT("ZR ZL") : TEXT("RT LT"), bN ? TEXT("+") : TEXT("Start"));
+						}
+						return FString::Printf(TEXT("◀ ▶ / %s / Z X  Switch Machine     Y / Space  Free Camera\n")
+						                       TEXT("R Stick / A D, R F  Orbit     L Stick / W S  Zoom     %s / Esc  Menu"),
+						                       bN ? TEXT("L R") : TEXT("LB RB"), bN ? TEXT("+") : TEXT("Start"));
+					}))
 				]
 			]
 		]

@@ -56,7 +56,8 @@ private:
 	bool TitleKey(const FKey& Key);
 	void TitleConfirm(int32 Index);
 	void Wipe(TFunction<void()> Then);
-	struct FTitleItem { FString En, Ja; TFunction<void()> Do; };
+	struct FTitleItem { FString En, Ja; TFunction<void()> Do; bool bEnabled = true; };
+	int32 TitleStep(int32 From, int32 Dir) const;  // the next enabled item that way (wraps)
 	TArray<FTitleItem> TitleItems;
 	int32 TitleSel = 0;
 	double TitleStart = 0.0, TitleSelTime = -10.0, TitlePickTime = -10.0;

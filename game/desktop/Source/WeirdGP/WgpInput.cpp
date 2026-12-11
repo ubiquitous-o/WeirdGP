@@ -1,6 +1,7 @@
 #include "WgpInput.h"
 
 #include "WeirdGP.h"
+#include "WgpTypes.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Framework/Application/IInputProcessor.h"
@@ -217,7 +218,10 @@ namespace WgpButtons
 			static const FLayout L = []() {
 				FLayout Out;
 				FString Name;
-				if (!FParse::Value(FCommandLine::Get(), TEXT("WgpPad="), Name) && GConfig)
+				// A distributed build names its own layout (Runtime/dist.txt) and ignores the
+				// developer's PadLayout / PadA..PadY in the ini.
+				const bool bDist = WgpDist::Get(TEXT("PadLayout"), Name);
+				if (!FParse::Value(FCommandLine::Get(), TEXT("WgpPad="), Name) && !bDist && GConfig)
 				{
 					GConfig->GetString(TEXT("WeirdGP"), TEXT("PadLayout"), Name, GGameIni);
 				}
@@ -236,7 +240,7 @@ namespace WgpButtons
 					Out.Keys[2] = EKeys::Gamepad_FaceButton_Top;    Out.Keys[3] = EKeys::Gamepad_FaceButton_Left;
 				}
 				const TCHAR* Names[4] = {TEXT("PadA"), TEXT("PadB"), TEXT("PadX"), TEXT("PadY")};
-				for (int32 I = 0; I < 4 && GConfig; ++I)
+				for (int32 I = 0; I < 4 && GConfig && !bDist; ++I)
 				{
 					FString KeyName;
 					if (GConfig->GetString(TEXT("WeirdGP"), Names[I], KeyName, GGameIni) && !KeyName.IsEmpty())

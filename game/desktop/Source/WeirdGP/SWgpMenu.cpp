@@ -1198,14 +1198,14 @@ TSharedRef<SWidget> SWgpMenu::BuildSelectOverlay()
 				SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly).HAlign(HAlign_Left)
 				[
 				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot().AutoWidth()[Key(TEXT("◀ ▶"), FText::FromString(TEXT("機体")))]
-				+ SHorizontalBox::Slot().AutoWidth()[Key(TEXT("▲ ▼"), FText::FromString(TEXT("学習版")))]
-				+ SHorizontalBox::Slot().AutoWidth()[Key(TEXT("A / Enter"), Txt([this]() { return bSelStoic ? FString(TEXT("出走に入れる・外す")) : FString(TEXT("決定")); }))]
-				+ SHorizontalBox::Slot().AutoWidth()[Key(TEXT("X / Tab"), Txt([this]() { return bSelStoic ? FString(TEXT("観戦スタート")) : FString::Printf(TEXT("NPC: %d 台"), NumNpcs); }))]
-				+ SHorizontalBox::Slot().AutoWidth()[SNew(SBox).Visibility_Lambda([this]() { return bSelStoic ? EVisibility::Visible : EVisibility::Collapsed; })[Key(TEXT("− / R"), FText::FromString(TEXT("全部外す")))]]
-				+ SHorizontalBox::Slot().AutoWidth()[Key(TEXT("Y / C"), Txt([this]() { return FString(bStraight ? TEXT("コース: 直線") : bCircuit ? TEXT("コース: サーキット") : TEXT("コース: 楕円")); }))]
-				+ SHorizontalBox::Slot().AutoWidth()[Key(TEXT("B / Esc"), FText::FromString(TEXT("戻る")))]
-				+ SHorizontalBox::Slot().AutoWidth()[Key(TEXT("F11"), FText::FromString(TEXT("全画面")))]
+				+ SHorizontalBox::Slot().AutoWidth()[Key(TEXT("◀ ▶ / ← →"), FText::FromString(TEXT("Machine")))]
+				+ SHorizontalBox::Slot().AutoWidth()[Key(TEXT("▲ ▼ / ↑ ↓"), FText::FromString(TEXT("Version")))]
+				+ SHorizontalBox::Slot().AutoWidth()[Key(TEXT("A / Space"), Txt([this]() { return bSelStoic ? FString(TEXT("Add / Remove")) : FString(TEXT("Select")); }))]
+				+ SHorizontalBox::Slot().AutoWidth()[Key(TEXT("X / Tab"), Txt([this]() { return bSelStoic ? FString(TEXT("Start Race")) : FString::Printf(TEXT("NPC: %d"), NumNpcs); }))]
+				+ SHorizontalBox::Slot().AutoWidth()[SNew(SBox).Visibility_Lambda([this]() { return bSelStoic ? EVisibility::Visible : EVisibility::Collapsed; })[Key(TEXT("− / R"), FText::FromString(TEXT("Clear All")))]]
+				+ SHorizontalBox::Slot().AutoWidth()[Key(TEXT("Y / C"), Txt([this]() { return FString(bStraight ? TEXT("Course: Straight") : bCircuit ? TEXT("Course: Circuit") : TEXT("Course: Oval")); }))]
+				+ SHorizontalBox::Slot().AutoWidth()[Key(TEXT("B / Esc"), FText::FromString(TEXT("Back")))]
+				+ SHorizontalBox::Slot().AutoWidth()[Key(TEXT("F11"), FText::FromString(TEXT("Fullscreen")))]
 				]
 			]
 		];
@@ -1279,7 +1279,25 @@ void SWgpMenu::ShowTitle()
 			UKismetSystemLibrary::QuitGame(GameMode.Get(), UGameplayStatics::GetPlayerController(GameMode.Get(), 0), EQuitPreference::Quit, false);
 		}
 	}});
+	// A public build (Config/DefaultGame.ini [WeirdGP] WatchOnly=True, or -WgpWatchOnly) offers
+	// only watching and quitting: the arcade modes and the garage are shown greyed out.
+	bool bWatchOnly = FParse::Param(FCommandLine::Get(), TEXT("WgpWatchOnly")) || WgpDist::IsTrue(TEXT("WatchOnly"));
+	if (!bWatchOnly && GConfig)
+	{
+		GConfig->GetBool(TEXT("WeirdGP"), TEXT("WatchOnly"), bWatchOnly, GGameIni);
+	}
+	if (bWatchOnly)
+	{
+		for (FTitleItem& It : TitleItems)
+		{
+			It.bEnabled = It.En == TEXT("STOIC") || It.En == TEXT("QUIT");
+		}
+	}
 	TitleSel = FMath::Clamp(TitleSel, 0, TitleItems.Num() - 1);
+	if (!TitleItems[TitleSel].bEnabled)
+	{
+		TitleSel = TitleStep(TitleSel, 1);
+	}
 
 	Screen = EScreen::Title;
 	if (GameMode.IsValid() && GameMode->GetShowroom())
@@ -1416,16 +1434,15 @@ bool SWgpMenu::TitleKey(const FKey& K)
 		}
 		return false;
 	};
-	const int32 N = TitleItems.Num();
 	if (Any({EKeys::Up, EKeys::W, EKeys::Gamepad_DPad_Up, EKeys::Gamepad_LeftStick_Up}))
 	{
-		TitleSel = (TitleSel + N - 1) % N;
+		TitleSel = TitleStep(TitleSel, -1);
 		TitleSelTime = Now();
 		PlaySe(false);
 	}
 	else if (Any({EKeys::Down, EKeys::S, EKeys::Gamepad_DPad_Down, EKeys::Gamepad_LeftStick_Down}))
 	{
-		TitleSel = (TitleSel + 1) % N;
+		TitleSel = TitleStep(TitleSel, 1);
 		TitleSelTime = Now();
 		PlaySe(false);
 	}
@@ -1440,9 +1457,23 @@ bool SWgpMenu::TitleKey(const FKey& K)
 	return true;
 }
 
+int32 SWgpMenu::TitleStep(int32 From, int32 Dir) const
+{
+	const int32 N = TitleItems.Num();
+	for (int32 K = 1; K <= N; ++K)
+	{
+		const int32 I = ((From + Dir * K) % N + N) % N;
+		if (TitleItems[I].bEnabled)
+		{
+			return I;
+		}
+	}
+	return From;
+}
+
 void SWgpMenu::TitleConfirm(int32 Index)
 {
-	if (!TitleItems.IsValidIndex(Index) || Now() - WipeStart < 0.6)
+	if (!TitleItems.IsValidIndex(Index) || !TitleItems[Index].bEnabled || Now() - WipeStart < 0.6)
 	{
 		return;
 	}
@@ -1605,7 +1636,7 @@ TSharedRef<SWidget> SWgpMenu::BuildTitle()
 		Items->AddSlot().AutoHeight().Padding(FMargin(-34.f * K, 0.f, 0.f, 2.f)).HAlign(HAlign_Left)
 		[
 			SNew(SButton).ButtonStyle(&Bare).ContentPadding(FMargin(0.f))
-			.OnHovered_Lambda([this, K]() { if (TitleSel != K) { TitleSel = K; TitleSelTime = Now(); } })
+			.OnHovered_Lambda([this, K]() { if (TitleSel != K && TitleItems[K].bEnabled) { TitleSel = K; TitleSelTime = Now(); } })
 			.OnClicked_Lambda([this, K]() { TitleConfirm(K); return FReply::Handled(); })
 			.IsFocusable(false)
 			[
@@ -1645,7 +1676,7 @@ TSharedRef<SWidget> SWgpMenu::BuildTitle()
 						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Bottom)
 						[
 							SNew(STextBlock).Text(FText::FromString(TitleItems[K].En)).Font(SFont(54, 3))
-							.ColorAndOpacity_Lambda([Sel]() { return FSlateColor(Sel() ? SWhite : FLinearColor(0.92f, 0.92f, 0.92f, 0.9f)); })
+							.ColorAndOpacity_Lambda([this, Sel, K]() { return FSlateColor(!TitleItems[K].bEnabled ? FLinearColor(0.45f, 0.45f, 0.45f, 0.55f) : Sel() ? SWhite : FLinearColor(0.92f, 0.92f, 0.92f, 0.9f)); })
 						]
 						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Bottom).Padding(FMargin(14.f, 0.f, 0.f, 12.f))
 						[
@@ -1653,7 +1684,7 @@ TSharedRef<SWidget> SWgpMenu::BuildTitle()
 							.BorderBackgroundColor_Lambda([Sel]() { return FSlateColor(Sel() ? SWhite : FLinearColor(0.f, 0.f, 0.f, 0.8f)); })
 							[
 								SNew(STextBlock).Text(FText::FromString(TitleItems[K].Ja)).Font(SFont(17))
-								.ColorAndOpacity_Lambda([Sel]() { return FSlateColor(Sel() ? FLinearColor::Black : SWhite); })
+								.ColorAndOpacity_Lambda([this, Sel, K]() { return FSlateColor(!TitleItems[K].bEnabled ? FLinearColor(0.5f, 0.5f, 0.5f, 0.6f) : Sel() ? FLinearColor::Black : SWhite); })
 							]
 						]
 					]
@@ -1805,9 +1836,9 @@ TSharedRef<SWidget> SWgpMenu::BuildTitle()
 			.BorderBackgroundColor_Lambda([Fade, TMenu]() { return FSlateColor(FLinearColor(0.f, 0.f, 0.f, 0.92f * Fade(TMenu, 0.3)().A)); })
 			[
 				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot().AutoWidth()[Key(TEXT("▲ ▼"), FText::FromString(TEXT("選ぶ")))]
-				+ SHorizontalBox::Slot().AutoWidth()[Key(TEXT("A / Enter"), FText::FromString(TEXT("決定")))]
-				+ SHorizontalBox::Slot().AutoWidth()[Key(TEXT("F11"), FText::FromString(TEXT("全画面")))]
+				+ SHorizontalBox::Slot().AutoWidth()[Key(TEXT("▲ ▼ / ↑ ↓"), FText::FromString(TEXT("Select")))]
+				+ SHorizontalBox::Slot().AutoWidth()[Key(TEXT("A / Space"), FText::FromString(TEXT("Confirm")))]
+				+ SHorizontalBox::Slot().AutoWidth()[Key(TEXT("F11"), FText::FromString(TEXT("Fullscreen")))]
 				+ SHorizontalBox::Slot().FillWidth(1.f).HAlign(HAlign_Right).VAlign(VAlign_Center)
 				[
 					SNew(STextBlock).Font(SFont(14)).ColorAndOpacity(FLinearColor(0.7f, 0.7f, 0.7f))

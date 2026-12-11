@@ -2,6 +2,46 @@
 
 #include "CoreMinimal.h"
 #include "Dom/JsonObject.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+
+// A distributed build (itch.io) carries <project>/Runtime/: its own Python (Runtime/python),
+// the lab files the sidecar needs (Runtime/lab) and Runtime/dist.txt, "Key=Value" lines that
+// override settings for players (WatchOnly=True, PadLayout=Xbox). Scripts/make_dist.py makes it.
+namespace WgpDist
+{
+	inline FString Dir() { return FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Runtime")); }
+	inline bool Get(const TCHAR* Key, FString& Out)
+	{
+		static const TMap<FString, FString> Map = []() {
+			TMap<FString, FString> M;
+			TArray<FString> Lines;
+			if (FFileHelper::LoadFileToStringArray(Lines, *(Dir() / TEXT("dist.txt"))))
+			{
+				for (const FString& L : Lines)
+				{
+					FString K, V;
+					if (!L.TrimStart().StartsWith(TEXT("#")) && L.Split(TEXT("="), &K, &V))
+					{
+						M.Add(K.TrimStartAndEnd().ToLower(), V.TrimStartAndEnd());
+					}
+				}
+			}
+			return M;
+		}();
+		const FString* V = Map.Find(FString(Key).ToLower());
+		if (V)
+		{
+			Out = *V;
+		}
+		return V != nullptr;
+	}
+	inline bool IsTrue(const TCHAR* Key)
+	{
+		FString V;
+		return Get(Key, V) && V.ToBool();
+	}
+}
 
 // MuJoCo (metres, z up, right-handed, quaternion w x y z) <-> Unreal (cm, z up, left-handed).
 // Unreal's frame is MuJoCo's mirrored in y, so positions flip y and rotations flip x and z.

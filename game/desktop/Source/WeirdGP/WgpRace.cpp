@@ -1883,8 +1883,10 @@ void AWgpRace::UpdateWatchInput(float DeltaSeconds, const FWgpPad& Pad)
 	auto Key = [PC](const FKey& K) { return PC && PC->IsInputKeyDown(K) ? 1.0 : 0.0; };
 
 	// Keyboard. Follow: A/D or Left/Right orbit, W/S or Up/Down zoom, R/F tilt.
-	// Free: WASD move, arrows look, E/Q up/down, Shift fast. C: switch, V: reset.
-	const bool bMode = Pad.bCamMode || Key(EKeys::C) > 0.0;
+	// Free: WASD move, arrows look, E/Q up/down, Shift fast. Space / C: switch, V: reset.
+	// Space (or C) switches the view; not while the intro plays, where Space skips it (and is
+	// still held as the countdown starts).
+	const bool bMode = Pad.bCamMode || Key(EKeys::C) > 0.0 || (Phase == EWgpRacePhase::Running && Key(EKeys::SpaceBar) > 0.0);
 	const bool bReset = Pad.bCamReset || Key(EKeys::V) > 0.0;
 	if (bReset && !bPrevCamReset)
 	{

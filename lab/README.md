@@ -1,6 +1,6 @@
 # wgp-lab
 
-WeirdGP の機体づくりと学習（Python のみ）。日用品の 3D モデルから関節つきの機体を作り、MuJoCo / MuJoCo Warp の上で PPO で走り方を学習させる。ゲーム（[../game](../game/README.md)）はここの環境と学習済みの方策（`runs/`）をそのまま使う。設計は [../docs/design.md](../docs/design.md)。
+WeirdGP の機体づくりと学習（Python のみ）。日用品の 3D モデルから関節つきの機体を作り、MuJoCo / MuJoCo Warp の上で PPO で走り方を学習させる。ゲーム（[../game](../game/desktop/README.md)）はここの環境と学習済みの方策（`runs/`）をそのまま使う。設計は [../docs/design.md](../docs/design.md)。
 
 ## フォルダ
 

@@ -1,13 +1,13 @@
 # Unreal 側の構成（フェーズ1の最初の一歩、2026-12-08）
 
-ゲームは `game/`（UE 5.8 の C++ プロジェクト）。使い方は [../game/README.md](../game/README.md)。
+ゲームは `game/desktop/`（UE 5.8 の C++ プロジェクト）。使い方は [../game/desktop/README.md](../game/desktop/README.md)。
 
 ## 暫定構成: 物理と推論は Python のサイドカー
 
 design.md 1章・5章の本来の形は「Unreal に MuJoCo を埋め込む薄い自前プラグイン（WgpMuJoCo / WgpSim / WgpPolicy）」。**最初の一歩はそうせず、物理と方策の推論を Python のサイドカー（`game/Sim/wgp_server.py`）に任せ、Unreal は描画・入力・レース進行だけをする**ことにした。
 
 ```
-Unreal (game/)                                   Python (game/Sim/wgp_server.py, lab の uv 環境)
+Unreal (game/desktop/)                             Python (game/desktop/Sim/wgp_server.py, lab の uv 環境)
   入力 → 指令（play.py の式）                        wgp.arcade.Runner をそのまま使う
   NPC（course.py の pure pursuit）  ── step: 指令 ─▶   numpy 方策 → PD 目標 → mj_step ×10
   ラップ・チェックポイント・リスポーン ◀─ 各 body の xpos/xquat ─  ガード（巻き戻し）、補助推進力
@@ -30,7 +30,7 @@ Unreal (game/)                                   Python (game/Sim/wgp_server.py,
 
 置き換えるのはサイドカーの中身だけで、Unreal 側の境界（`start` / `step` / `place`）はそのまま使える。
 
-1. MuJoCo の C ライブラリを `game/Plugins/WgpMuJoCo` に同梱（Win / Mac）
+1. MuJoCo の C ライブラリを `game/desktop/Plugins/WgpMuJoCo` に同梱（Win / Mac）
 2. MJCF の生成: Python で body.json → MJCF を書き出して `.wgp` に入れるか、`body.py` を C++ に写す
 3. `Runner.step` を C++ に写す（観測 `env.MachineSpec.observe`、MLP の順伝播 `ppo.NumpyPolicy`、補助推進力 `arcade.assist_acc`、ガード `arcade.Guard`）
 4. 「同じ入力で同じ軌跡」のテスト: サイドカーと埋め込み版に同じ指令列を与えて、軌跡の差を `wgp.check` と同じ基準で比べる

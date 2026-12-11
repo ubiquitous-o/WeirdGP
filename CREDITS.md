@@ -52,3 +52,13 @@ Suggested credit line: `"<Model>" by <Author> (Sketchfab), licensed under CC BY 
 
 When a new asset is added, its author and license are in `lab/assets/<asset>/source.json`
 (not committed); add a row here.
+
+## Audio
+
+| Asset | Source | Terms |
+|---|---|---|
+| Sound effects (`game/desktop/Content/WeirdGP/Audio/S_Se*`) | 効果音ラボ (Sound Effect Lab) — https://soundeffect-lab.info/ | Free to use in games, credit not required; the sound files themselves must not be redistributed as sound material. |
+| Music (`game/desktop/Content/WeirdGP/Audio/S_Bgm*`) | Generated with Suno — https://suno.com/ | Generative AI. Usage rights depend on the Suno plan the tracks were made under (check before any commercial release). |
+
+The music is AI-generated: tag the itch.io page accordingly (itch.io asks creators to
+disclose generative AI use).

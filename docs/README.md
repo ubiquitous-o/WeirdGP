@@ -1,6 +1,6 @@
 # docs
 
-設計や経緯のメモ。使い方はそれぞれ [`../lab/README.md`](../lab/README.md) と [`../game/README.md`](../game/README.md) を見る。
+設計や経緯のメモ。使い方はそれぞれ [`../lab/README.md`](../lab/README.md) と [`../game/desktop/README.md`](../game/desktop/README.md) を見る。
 
 | ファイル | 中身 |
 |---|---|
