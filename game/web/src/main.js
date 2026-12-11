@@ -106,8 +106,15 @@ const lens = new ShaderPass({
 });
 lens.uniforms.tBright.value = bloom.renderTargetsHorizontal[3].texture; // well blurred: small lamps do not twinkle
 composer.addPass(renderPass); composer.addPass(bloom); composer.addPass(lens); composer.addPass(new OutputPass());
+// A page opened in the background (a link from another app, an embed not laid out yet) starts
+// with no size, and no resize event is promised when it gets one: frame() checks every frame,
+// and nothing is sized to zero (a zero-sized render target draws nothing, the picture stays black).
+let sizeW = 0, sizeH = 0;
 function resize() {
-  const w = innerWidth, h = innerHeight, pr = Math.min(pixelRatio, Math.sqrt(2560 * 1440 / Math.max(1, w * h)));
+  const w = innerWidth, h = innerHeight;
+  if (!(w > 0 && h > 0)) return;
+  sizeW = w; sizeH = h;
+  const pr = Math.min(pixelRatio, Math.sqrt(2560 * 1440 / Math.max(1, w * h)));
   renderer.setPixelRatio(pr); composer.setPixelRatio(pr);
   renderer.setSize(w, h, false); composer.setSize(w, h);
   camera.aspect = w / h;
@@ -994,6 +1001,8 @@ if (perf) { perf.el.id = 'perf'; perf.el.style.cssText = 'position:fixed;left:50
 let last = performance.now(), slowN = 0, slowT = 0, slowRuns = 0, dropped = 0, adaptOff = false;
 function frame(now) {
   const dt = Math.min((now - last) / 1000, 0.1), raw = now - last; last = now;
+  if (innerWidth !== sizeW || innerHeight !== sizeH) resize();
+  if (!sizeW) { requestAnimationFrame(frame); return; }
   // under 45 frames a second for two seconds running: draw fewer pixels (down to 0.6 of a CSS pixel)
   // (counted by frames over 20 ms, not by the average: machines loading in make a few very
   // long frames, which says nothing about how fast the scene draws)
