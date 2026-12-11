@@ -2,6 +2,9 @@
 
 デスクトップ版（`../desktop/`）の観戦モード（STOIC）を、Python もサーバーもなしでブラウザの中で動かす。
 流れ（タイトル → エントリー選択 → 機体紹介 → カウントダウン → レース → リザルト）、コース、カメラ、画面、音はデスクトップ版に合わせてある。
+
+公開ページ: https://oooubiooo.itch.io/weird-gp
+
 物理は MuJoCo の公式 WebAssembly 版（`@mujoco/mujoco` 4.1.0、lab の Python 版と同じバージョン）、
 方策は JavaScript の行列計算、描画は three.js。
 

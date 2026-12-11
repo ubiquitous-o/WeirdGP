@@ -8,6 +8,8 @@ Binoculars, pliers, a 3D printer, a ladder… No legs, no wheels. Each one teach
 
 ![WeirdGP](docs/media/weirdgp.gif)
 
+▶ Play in your browser: https://oooubiooo.itch.io/weird-gp
+
 ▶ Video: https://www.youtube.com/watch?v=zEkKrWFAQ9s
 
 ## Repository layout

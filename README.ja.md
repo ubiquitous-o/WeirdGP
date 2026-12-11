@@ -8,6 +8,8 @@
 
 ![WeirdGP](docs/media/weirdgp.gif)
 
+▶ ブラウザで遊ぶ: https://oooubiooo.itch.io/weird-gp
+
 ▶ 動画: https://www.youtube.com/watch?v=zEkKrWFAQ9s
 
 ## フォルダ構成
