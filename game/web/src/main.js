@@ -659,7 +659,7 @@ function titleFrame() {
     deciding = true;
     playSe('confirm');
     q('#menu .it').classList.add('decide');
-    setTimeout(() => { if (deciding && screen === 'title') { deciding = false; endDemo(); focus = featured; stageCam.init = false; showSelect(); } }, 420);
+    setTimeout(() => { if (deciding && screen === 'title') { deciding = false; endDemo(); focus = document.body.classList.contains("cover") ? index.length - 12 : featured; stageCam.init = false; showSelect(); } }, 420); // (?cover: the twelve biggest are picked from here)
   }
 }
 
@@ -795,8 +795,10 @@ function raceFrame(dt) {
   poseParts(race, raceParts, alpha);
   watch.update(dt, alpha);
   aimCamera();
+  if (coverCam && race.phase === 'running') coverCam();
   if (screen === 'race') raceUi();
 }
+let coverCam = null; // ?cover: the camera for the cover image (set below)
 function aimCamera() {
   camera.position.copy(watch.pos); camera.quaternion.copy(watch.quat);
   camera.near = Math.max(0.01, 0.02 * race.maxBl);
@@ -889,8 +891,13 @@ function raceUi() {
     q('#follow .rank').textContent = String(rank); q('#follow .suf').textContent = ordinal(rank);
     q("#follow .suf").style.left = `calc(${rank >= 10 ? 216 : 150} * var(--u))`;
     const nm = q('#follow .name');
-    nm.textContent = r.def.name; nm.style.left = `calc(${rank >= 10 ? 266 : 196} * var(--u))`;
-    nm.style.transform = r.def.name.length > 10 ? `scaleX(${10 / r.def.name.length})` : '';
+    const left = rank >= 10 ? 266 : 196, bandW = $('follow').clientWidth, fitKey = `${r.def.name}|${left}|${bandW}`;
+    if (nm.dataset.fit !== fitKey) {   // squeeze the name to the room the band has left, by its measured width
+      nm.dataset.fit = fitKey;
+      nm.textContent = r.def.name; nm.style.left = `calc(${left} * var(--u))`;
+      const room = bandW * (800 - left - 44) / 800, w = nm.offsetWidth;
+      nm.style.transform = w > room ? `scaleX(${room / w})` : '';
+    }
     q('#follow .ja span').textContent = r.def.name_ja;
     q('#follow .sp').textContent = `${Math.hypot(r.vel[0], r.vel[1]).toFixed(2)} m/s`;
     q('#follow .lp').textContent = r.finished ? 'FINISH' : c.straight ? `${(100 * Math.min(1, Math.max(0, r.progress / c.length))).toFixed(0)}%` : `LAP ${Math.min(r.laps + 1, R.totalLaps)}/${R.totalLaps}`;
@@ -940,6 +947,48 @@ function resultsFrame(dt) {
 // -- loop ---------------------------------------------------------------------------------
 // ?fps: frames a second, where the time goes (update = physics, policies and UI; draw = the
 // render calls as the CPU sees them) and what is drawn, top centre.
+// ?cover: the race without its overlay and with the title on top, laid out in a 945 x 750 box
+// at the top left of the page: a screenshot cropped to that box and scaled by 2/3 is the
+// 630 x 500 cover image itch.io asks for.
+if (new URLSearchParams(location.search).has('cover')) {
+  document.body.classList.add('cover');
+  const st = document.createElement('style');
+  st.textContent = `
+    body.cover #race > :not(#cover) { display: none !important; }
+    #cover { position: fixed; left: 0; top: 0; width: 945px; height: 750px; overflow: hidden; --u: 0.8px; }
+    #cover .shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,.55) 0, rgba(0,0,0,0) 46%, rgba(0,0,0,0) 72%, rgba(0,0,0,.7) 100%); }
+    #cover .speed { position: absolute; inset: 0; mix-blend-mode: screen; -webkit-mask-image: radial-gradient(ellipse 62% 58% at 50% 62%, transparent 38%, #000 100%); mask-image: radial-gradient(ellipse 62% 58% at 50% 62%, transparent 38%, #000 100%);
+      background: repeating-conic-gradient(from 3deg at 50% 62%, rgba(255,255,255,0) 0deg 3.1deg, rgba(255,255,255,.5) 3.3deg 3.5deg, rgba(255,255,255,0) 3.7deg 7.3deg), repeating-conic-gradient(from 0deg at 50% 62%, rgba(255,255,255,0) 0deg 4.2deg, rgba(255,255,255,.28) 4.5deg 5.1deg, rgba(255,255,255,0) 5.4deg 11deg); }
+    #cover .band { position: absolute; left: -90px; top: -215px; width: 1150px; height: 400px; background: var(--red); transform: rotate(-4.2deg); box-shadow: 0 11px 0 #000, 0 18px 0 #fff; }
+    #cover .logo { position: absolute; left: 40px; top: 26px; gap: 6px; display: flex; align-items: center; transform: rotate(-4.2deg); }
+    #cover .logo i { font-family: Dela; font-style: italic; display: block; line-height: 1; padding: 0 11px 6px; margin-right: -4px; }
+    #cover .logo .gp { font: italic 152px Dela; margin-left: 8px; color: transparent; -webkit-text-stroke: 5px #fff; line-height: 1; }
+    #cover .tag { position: absolute; left: 64px; top: 194px; transform: rotate(-4.2deg) skewX(-12deg); background: #fff; color: #000; padding: 0 14px; }
+    #cover .tag span { font: 34px Mplus; white-space: nowrap; display: block; transform: skewX(12deg); }
+    #cover .rl { position: absolute; right: -20px; bottom: 26px; transform: rotate(-4.2deg) skewX(-12deg); background: #000; padding: 4px 44px 6px 22px; border-left: 10px solid var(--red); }
+    #cover .rl span { font: italic 23px Mplus; letter-spacing: .12em; word-spacing: .3em; white-space: nowrap; }`;
+  document.head.append(st);
+  const c = document.createElement('div');
+  c.id = 'cover';
+  c.innerHTML = `<div class="shade"></div><div class="speed"></div><div class="band"></div><div class="logo">${$('logo').innerHTML}</div><div class="tag"><span>${T.tagline}</span></div><div class="rl"><span>REINFORCEMENT LEARNING GRAND PRIX</span></div>`;
+  $('race').append(c);
+  // The cover's camera: on the road just ahead of the leader, looking back up the pack, wide
+  // and tilted. The view is shifted so the leader sits in the middle of the cover's box, under
+  // the title, instead of the middle of the page.
+  const side = Number(new URLSearchParams(location.search).get('cover')) || 0.55;
+  coverCam = () => {
+    const L = race.racers[race.racerAtRank(1)] ?? race.racers[0], t = race.course.tangent(L.progress), n = [-t[1], t[0]];
+    const d = 0.9 + 1.5 * L.bodyLength, x = L.curRoot[0], y = L.curRoot[1];
+    camera.position.set(x + t[0] * d + n[0] * side * d, 0.16 + 0.12 * L.bodyLength, -(y + t[1] * d + n[1] * side * d));
+    camera.up.set(0, 1, 0);
+    camera.lookAt(x - t[0] * 0.6 * d, 0.45 * L.bodyLength, -(y - t[1] * 0.6 * d));
+    camera.rotateZ(-9 * RAD);
+    camera.near = 0.02; camera.far = 2000;
+    const w = innerWidth, h = innerHeight;
+    camera.setViewOffset(w, h, (w / 2 - 472), (h / 2 - 525), w, h);
+    setFovH(92);
+  };
+}
 const perf = new URLSearchParams(location.search).has('fps') ? { el: document.createElement('div'), n: 0, t: 0, up: 0, draw: 0, worst: 0 } : null;
 if (perf) { perf.el.id = 'perf'; perf.el.style.cssText = 'position:fixed;left:50%;top:0;transform:translateX(-50%);background:#000c;color:#0f0;font:14px monospace;padding:2px 8px;z-index:99;white-space:pre'; document.body.appendChild(perf.el); renderer.info.autoReset = false; }
 let last = performance.now(), slowN = 0, slowT = 0, slowRuns = 0, dropped = 0, adaptOff = false;
